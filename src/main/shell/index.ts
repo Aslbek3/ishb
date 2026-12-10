@@ -1,5 +1,8 @@
-import { BaseWindow, WebContentsView, ipcMain, session, webContents } from 'electron'
+import { app, BaseWindow, WebContentsView, ipcMain, session, webContents } from 'electron'
 import { CaptureService } from '../capture'
+import { DownloadQueue } from '../download/queue'
+import { registerDownloadIpc } from '../download/ipc'
+import { ensureBinaries } from '../bin/manage'
 import { installWebRequest } from '../webRequest'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -62,6 +65,16 @@ export function createShell(): BaseWindow {
   installWebRequest(session.defaultSession, capture.sniffer)
   // Faqat e2e testlar uchun (test/e2e.mjs): ushlagich holatini main-process'dan o'qish.
   if (process.env['OQIM_E2E']) Object.assign(globalThis, { __capture: capture, __webContents: webContents })
+  const queue = new DownloadQueue({
+    file: join(app.getPath('userData'), 'downloads.json'),
+    getSettings: () => settings.get(),
+    defaultDir: () => join(app.getPath('downloads'), 'Oqim'),
+    ensureBins: (cb) => ensureBinaries(cb),
+    refreshContext: (task) => capture.refreshContext(task.tabId, task.url)
+  })
+  queue.load()
+  app.on('before-quit', () => queue.saveNow())
+  registerDownloadIpc(queue, () => (chrome.webContents.isDestroyed() ? null : chrome.webContents))
   const tabs = new TabManager(win, () => settings.get().lang, push, {
     onCreated: (id, wc) => capture.attach(id, wc),
     onClosed: (id) => capture.detach(id)

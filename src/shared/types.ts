@@ -4,9 +4,11 @@ import type { ErrorCode } from './errors'
 export interface Settings {
   lang: Lang
   downloadDir: string | null
+  /** Fayl nomi shabloni: {sayt} {sarlavha} {sana} */
+  fileTemplate: string
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null }
+export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}' }
 
 export interface HistoryItem {
   id: string
@@ -41,6 +43,8 @@ export interface ShellState {
   lang: Lang
 }
 
+import type { BinaryProgressEvent, DownloadAddRequest, DownloadProgressEvent, DownloadTask } from './download'
+
 export type TranslateLang = 'uz' | 'ru' | 'en'
 
 /** Preload orqali toolbar renderer'iga ochiladigan API shartnomasi. */
@@ -59,6 +63,13 @@ export interface OqimApi {
   removeBookmark(id: string): void
   openBookmark(url: string): void
   setBookmarksBar(open: boolean): void
+  downloadAdd(req: DownloadAddRequest): Promise<DownloadTask>
+  downloadList(): Promise<DownloadTask[]>
+  downloadPause(id: string): Promise<void>
+  downloadResume(id: string): Promise<void>
+  downloadCancel(id: string): Promise<void>
+  onDownloadProgress(cb: (e: DownloadProgressEvent) => void): () => void
+  onBinaries(cb: (e: BinaryProgressEvent) => void): () => void
 }
 
 export const TABS_HEIGHT = 36

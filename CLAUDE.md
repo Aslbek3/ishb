@@ -6,7 +6,7 @@ Paket ID: `uz.oqim.app`. Til: TypeScript (strict). Skelet: electron-vite (react-
 ## Papka tuzilishi
 - `src/main/` — asosiy jarayon (oyna, tab, IPC, JSON store)
 - `src/main/capture/` — ushlash: netSniffer (tarmoq), drmCheck, variants (sifatlar), overlay (tugma); hook: `src/preload/captureHook.ts`
-- `src/main/download/` — yuklash moduli
+- `src/main/download/` — yuklash: queue (navbat, 3 faol), ranged/fileJob (16 Range), streamJob (ffmpeg), finalize; `src/main/bin/manage.ts` — yt-dlp/ffmpeg/ffprobe
 - `src/preload/` — preload skriptlar (faqat kerakli API `window.oqim` orqali)
 - `src/renderer/` — UI (React)
 - `src/shared/` — tiplar, `i18n.ts`, `errors.ts`

@@ -46,6 +46,42 @@ function media(req, res, type, size) {
   return req.method === 'HEAD' ? res.end() : res.end(buf);
 }
 
+/** Pozitsiyaga bog'liq baytlar: bo'laklar noto'g'ri joyga yozilsa checksum farq qiladi. */
+export const patternByte = (i) => (i * 7 + (i >> 10)) & 255;
+export function patternBuffer(start, end) {
+  const b = Buffer.allocUnsafe(end - start + 1);
+  for (let i = 0; i < b.length; i++) b[i] = patternByte(start + i);
+  return b;
+}
+/** ?delay=ms — har 64KB orasida kutadi (pauza/bekor testlari uchun); ?size=bayt */
+function patternMedia(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const size = Number(u.searchParams.get('size')) || 6_000_000;
+  const delay = Number(u.searchParams.get('delay')) || 0;
+  const base = { 'Content-Type': 'video/mp4', 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  let start = 0, end = size - 1, status = 200;
+  const m = /^bytes=(\d*)-(\d*)$/.exec((req.headers.range || '').trim());
+  if (m && (m[1] !== '' || m[2] !== '')) {
+    start = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+    end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+    if (start >= size || start > end) { res.writeHead(416, { ...base, 'Content-Range': `bytes */${size}` }); return res.end(); }
+    status = 206;
+  }
+  res.writeHead(status, { ...base, 'Content-Length': end - start + 1, ...(status === 206 ? { 'Content-Range': `bytes ${start}-${end}/${size}` } : {}) });
+  if (req.method === 'HEAD') return res.end();
+  let pos = start, closed = false;
+  res.on('close', () => { closed = true; });
+  const pump = () => {
+    if (closed) return;
+    if (pos > end) return res.end();
+    const to = Math.min(end, pos + 65535);
+    res.write(patternBuffer(pos, to));
+    pos = to + 1;
+    if (delay) setTimeout(pump, delay); else setImmediate(pump);
+  };
+  pump();
+}
+
 const page = (title, body) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
@@ -154,6 +190,9 @@ function mainHandler(req, res) {
   if (p === '/direct/video.mp4') return media(req, res, 'video/mp4', 500000);
   if (p === '/direct/noext') return media(req, res, 'video/mp4', 250000);
   if (p === '/range/video.mp4') return media(req, res, 'video/mp4', 1000000);
+
+  if (p === '/pattern/data.bin') return patternMedia(req, res);
+  if (p === '/pattern-secure/data.bin') return hasCookie(req) ? patternMedia(req, res) : forbidden(res, 'cookie required');
 
   if (p === '/secure/video.mp4') {
     return hasCookie(req) ? media(req, res, 'video/mp4', 400000) : forbidden(res, 'cookie required');

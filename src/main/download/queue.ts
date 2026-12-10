@@ -1,0 +1,255 @@
+import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname } from 'node:path'
+import { ErrorCode, OqimError } from '../../shared/errors'
+import {
+  DOWNLOAD_MAX_ACTIVE,
+  type BinaryProgressEvent,
+  type DownloadAddRequest,
+  type DownloadProgressEvent,
+  type DownloadTask
+} from '../../shared/download'
+import type { Settings } from '../../shared/types'
+import { runFileJob } from './fileJob'
+import { runStreamJob } from './streamJob'
+import { buildOutputPath, ensureFreeSpace, finalizeMedia } from './finalize'
+import { isAbort, mapError, removePartial } from './ranged'
+import type { Bins, ProgressInfo } from './types'
+
+export interface QueueDeps {
+  /** downloads.json yo'li (userData) */
+  file: string
+  getSettings: () => Settings
+  /** Yuklash papkasi sozlamada bo'lmasa shu ishlatiladi */
+  defaultDir: () => string
+  ensureBins: (onProgress: (e: BinaryProgressEvent) => void) => Promise<Bins>
+  refreshContext?: (task: DownloadTask) => Promise<{ url: string; headers: Record<string, string> } | null>
+  /** Testlar uchun almashtiriladi (standart: haqiqiy ffmpeg) */
+  finalize?: typeof finalizeMedia
+  stream?: typeof runStreamJob
+}
+
+interface Running {
+  ac: AbortController
+  reason: 'pause' | 'cancel' | null
+}
+
+export class DownloadQueue extends EventEmitter {
+  private tasks = new Map<string, DownloadTask>()
+  private running = new Map<string, Running>()
+  private saveTimer: NodeJS.Timeout | null = null
+  private lastEmit = new Map<string, number>()
+
+  constructor(readonly deps: QueueDeps) {
+    super()
+  }
+
+  /** Saqlangan navbatni tiklaydi: active → paused. */
+  load(): void {
+    try {
+      const list = JSON.parse(readFileSync(this.deps.file, 'utf8')) as DownloadTask[]
+      for (const t of list) {
+        if (t.status === 'active') t.status = 'paused'
+        this.tasks.set(t.id, t)
+      }
+    } catch {
+      /* fayl yo'q yoki buzilgan */
+    }
+    this.pump()
+  }
+
+  list(): DownloadTask[] {
+    return [...this.tasks.values()].sort((a, b) => a.createdAt - b.createdAt)
+  }
+
+  get(id: string): DownloadTask | undefined {
+    return this.tasks.get(id)
+  }
+
+  add(req: DownloadAddRequest): DownloadTask {
+    const s = this.deps.getSettings()
+    const dir = s.downloadDir ?? this.deps.defaultDir()
+    mkdirSync(dir, { recursive: true })
+    const now = Date.now()
+    const task: DownloadTask = {
+      id: randomUUID(),
+      tabId: req.tabId,
+      source: req.source,
+      url: req.url,
+      headers: req.headers,
+      kind: req.kind,
+      quality: req.quality,
+      title: req.title,
+      pageUrl: req.pageUrl ?? '',
+      contentLength: req.contentLength ?? null,
+      outputPath: this.uniquePath(buildOutputPath(dir, s.fileTemplate, { pageUrl: req.pageUrl ?? req.url, title: req.title })),
+      status: 'queued',
+      progress: null,
+      bytesDone: 0,
+      totalBytes: req.contentLength ?? null,
+      speed: 0,
+      errorCode: null,
+      errorDetail: null,
+      createdAt: now,
+      updatedAt: now
+    }
+    this.tasks.set(task.id, task)
+    this.changed(task, true)
+    this.pump()
+    return task
+  }
+
+  pause(id: string): void {
+    const t = this.tasks.get(id)
+    if (!t) return
+    const r = this.running.get(id)
+    if (r) {
+      r.reason = 'pause'
+      r.ac.abort()
+    } else if (t.status === 'queued') {
+      t.status = 'paused'
+      this.changed(t, true)
+    }
+  }
+
+  resume(id: string): void {
+    const t = this.tasks.get(id)
+    if (!t || (t.status !== 'paused' && t.status !== 'failed')) return
+    t.status = 'queued'
+    t.errorCode = null
+    t.errorDetail = null
+    this.changed(t, true)
+    this.pump()
+  }
+
+  cancel(id: string): void {
+    const t = this.tasks.get(id)
+    if (!t || t.status === 'done' || t.status === 'cancelled') return
+    const r = this.running.get(id)
+    if (r) {
+      r.reason = 'cancel'
+      r.ac.abort()
+    } else {
+      t.status = 'cancelled'
+      t.errorCode = ErrorCode.CANCELLED
+      this.changed(t, true)
+      void removePartial(`${t.outputPath}.part`)
+    }
+  }
+
+  /** Fayl tizimida yo'q bo'lsa ham, boshqa vazifalar band qilgan yo'lni ishlatmaydi. */
+  private uniquePath(path: string): string {
+    const taken = new Set([...this.tasks.values()].filter((t) => t.status !== 'cancelled').map((t) => t.outputPath))
+    if (!taken.has(path)) return path
+    const base = path.replace(/ \(\d+\)(\.mp4)$/, '$1').replace(/\.mp4$/, '')
+    for (let i = 1; ; i++) {
+      const candidate = `${base} (${i}).mp4`
+      if (!taken.has(candidate)) return candidate
+    }
+  }
+
+  // ---------- ichki ----------
+  private pump(): void {
+    for (const t of this.list()) {
+      if (this.running.size >= DOWNLOAD_MAX_ACTIVE) break
+      if (t.status === 'queued' && !this.running.has(t.id)) void this.run(t)
+    }
+  }
+
+  private async run(task: DownloadTask): Promise<void> {
+    const r: Running = { ac: new AbortController(), reason: null }
+    this.running.set(task.id, r)
+    task.status = 'active'
+    task.errorCode = null
+    task.errorDetail = null
+    this.changed(task, true)
+    const part = `${task.outputPath}.part`
+    const onProgress = (p: ProgressInfo): void => {
+      task.bytesDone = p.bytesDone
+      task.totalBytes = p.totalBytes ?? task.totalBytes
+      task.progress = p.progress
+      task.speed = p.speed
+      this.changed(task)
+    }
+    try {
+      if (task.source === 'ytdlp') throw new OqimError(ErrorCode.SITE_UNSUPPORTED, 'yt-dlp manbasi hali qo‘llab-quvvatlanmaydi')
+      const bins = await this.deps.ensureBins((e) => this.emit('binaries', e))
+      if (r.ac.signal.aborted) throw new DOMException('aborted', 'AbortError')
+      mkdirSync(dirname(task.outputPath), { recursive: true })
+      if (task.contentLength) await ensureFreeSpace(dirname(task.outputPath), task.contentLength * 2)
+      if (task.kind === 'file') {
+        await runFileJob({ task, partPath: part, signal: r.ac.signal, onProgress, refreshContext: this.deps.refreshContext })
+      } else {
+        await (this.deps.stream ?? runStreamJob)({ task, bins, outPath: part, signal: r.ac.signal, onProgress })
+      }
+      task.progress = 1
+      task.speed = 0
+      await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
+      task.status = 'done'
+      task.progress = 1
+    } catch (raw) {
+      const e = mapError(raw)
+      if (r.reason === 'pause' || (isAbort(e) && r.reason !== 'cancel')) {
+        task.status = 'paused'
+        task.speed = 0
+      } else if (r.reason === 'cancel' || isAbort(e)) {
+        task.status = 'cancelled'
+        task.errorCode = ErrorCode.CANCELLED
+        await removePartial(part)
+      } else {
+        task.status = 'failed'
+        task.speed = 0
+        if (e instanceof OqimError) {
+          task.errorCode = e.code
+          task.errorDetail = e.message
+        } else {
+          task.errorDetail = e instanceof Error ? e.message : String(e)
+        }
+      }
+    } finally {
+      this.running.delete(task.id)
+      this.changed(task, true)
+      this.pump()
+    }
+  }
+
+  private changed(t: DownloadTask, force = false): void {
+    const now = Date.now()
+    t.updatedAt = now
+    if (force || now - (this.lastEmit.get(t.id) ?? 0) >= 200) {
+      this.lastEmit.set(t.id, now)
+      const ev: DownloadProgressEvent = {
+        id: t.id,
+        status: t.status,
+        progress: t.progress,
+        bytesDone: t.bytesDone,
+        totalBytes: t.totalBytes,
+        speed: t.speed,
+        errorCode: t.errorCode,
+        outputPath: t.outputPath
+      }
+      this.emit('progress', ev)
+    }
+    if (force) this.save()
+  }
+
+  private save(): void {
+    if (this.saveTimer) return
+    this.saveTimer = setTimeout(() => {
+      this.saveTimer = null
+      this.saveNow()
+    }, 500)
+  }
+
+  saveNow(): void {
+    try {
+      mkdirSync(dirname(this.deps.file), { recursive: true })
+      const tmp = `${this.deps.file}.tmp`
+      writeFileSync(tmp, JSON.stringify(this.list(), null, 2), 'utf8')
+      renameSync(tmp, this.deps.file)
+    } catch {
+      /* keyingi urinishda yoziladi */
+    }
+  }
+}

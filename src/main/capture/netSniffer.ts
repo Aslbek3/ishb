@@ -277,6 +277,7 @@ export class NetSniffer {
         Object.assign(existing.requestHeaders, headers)
         if (contentType) existing.contentType = contentType
         if (contentLength !== null) existing.contentLength = contentLength
+        existing.time = Date.now()
         this.emit(tabId)
       }
       return

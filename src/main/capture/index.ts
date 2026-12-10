@@ -64,6 +64,39 @@ export class CaptureService {
     this.overlay.dispose(tabId)
   }
 
+  /**
+   * Token muddati tugaganda: sahifadagi videoni seek qildirib, yangi so'rovni (URL + sarlavhalar) ushlashga urinadi.
+   * Bir xil origin+yo'l bo'yicha eng yangi yozuv qaytariladi; topilmasa null.
+   */
+  async refreshContext(tabId: number, oldUrl: string, timeoutMs = 6000): Promise<{ url: string; headers: Record<string, string> } | null> {
+    const wc = this.contents.get(tabId)
+    if (!wc || wc.isDestroyed()) return null
+    const key = (u: string): string => {
+      try {
+        const x = new URL(u)
+        return x.origin + x.pathname
+      } catch {
+        return u
+      }
+    }
+    const started = Date.now()
+    try {
+      await wc.mainFrame.executeJavaScript(`(() => { for (const v of document.querySelectorAll('video')) { try {
+        const d = v.duration; v.muted = true;
+        v.currentTime = isFinite(d) && d > 2 ? Math.min(d - 1, ((v.currentTime || 0) + Math.max(1, d * 0.1)) % d) : (v.currentTime || 0) + 1;
+        if (v.play) v.play().catch(() => {}) } catch (e) {} } })()`)
+    } catch {
+      return null
+    }
+    const end = started + timeoutMs
+    while (Date.now() < end) {
+      const hit = this.sniffer.list(tabId).find((e) => e.kind === 'file' && e.time >= started && key(e.url) === key(oldUrl))
+      if (hit) return { url: hit.url, headers: { ...hit.requestHeaders } }
+      await new Promise((r) => setTimeout(r, 300))
+    }
+    return null
+  }
+
   tabIdOf(webContentsId: number): number | undefined {
     return this.tabByWc.get(webContentsId)
   }
