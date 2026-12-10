@@ -1,0 +1,223 @@
+// Dependency-free test servers for the Oqim video sniffer.
+// MAIN 127.0.0.1:8101, OTHER 127.0.0.1:8102 (cross-origin iframe host).
+import http from 'node:http';
+import { fileURLToPath } from 'node:url';
+
+const MAIN_PORT = 8101;
+const OTHER_PORT = 8102;
+const HOST = '127.0.0.1';
+const COOKIE = 'sid=oqim123';
+const MAIN_ORIGIN = `http://${HOST}:${MAIN_PORT}`;
+const OTHER_ORIGIN = `http://${HOST}:${OTHER_PORT}`;
+
+function send(res, status, type, body, extra = {}) {
+  res.writeHead(status, {
+    'Content-Type': type,
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-store',
+    ...extra,
+  });
+  res.end(body);
+}
+
+const html = (res, body, extra) => send(res, 200, 'text/html; charset=utf-8', body, extra);
+const forbidden = (res, why) => send(res, 403, 'text/plain', 'Forbidden: ' + why);
+const hasCookie = (req) => (req.headers.cookie || '').includes(COOKIE);
+const SET_COOKIE = { 'Set-Cookie': 'sid=oqim123; Path=/; HttpOnly' };
+
+// Serve n deterministic bytes, honoring a single Range header.
+function media(req, res, type, size) {
+  const buf = Buffer.alloc(size, 7);
+  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec((req.headers.range || '').trim());
+  if (m && (m[1] !== '' || m[2] !== '')) {
+    let start, end;
+    if (m[1] === '') { start = Math.max(0, size - Number(m[2])); end = size - 1; }
+    else { start = Number(m[1]); end = m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1); }
+    if (start >= size || start > end) {
+      res.writeHead(416, { ...base, 'Content-Range': `bytes */${size}` });
+      return res.end();
+    }
+    const chunk = buf.subarray(start, end + 1);
+    res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': chunk.length });
+    return req.method === 'HEAD' ? res.end() : res.end(chunk);
+  }
+  res.writeHead(200, { ...base, 'Content-Length': size });
+  return req.method === 'HEAD' ? res.end() : res.end(buf);
+}
+
+const page = (title, body) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
+
+const PAGES = {
+  '/page-cookie.html': {
+    headers: SET_COOKIE,
+    body: page('cookie', '<h1>cookie</h1><video id=v preload="none" src="/secure/video.mp4" controls width=640 height=360></video>'),
+  },
+  '/page-source.html': {
+    body: page('source',
+      '<video preload="none"><source src="/plain/video.mp4" type="video/mp4"></video>' +
+      '<audio preload="none" src="/plain/audio.mp3"></audio>'),
+  },
+  '/page-range.html': {
+    body: page('range', `<h1>range</h1><script>
+window.addEventListener('load', async () => {
+  const ranges = ['bytes=0-99999', 'bytes=100000-199999', 'bytes=200000-299999', 'bytes=300000-399999'];
+  for (const r of ranges) {
+    try { await (await fetch('/range/video.mp4', { headers: { Range: r } })).arrayBuffer(); } catch (e) {}
+  }
+  const urls = ['/range/video.mp4?start=0&end=99999', '/range/video.mp4?bytestart=100000&byteend=199999', '/range/video.mp4?range=200000-299999'];
+  for (const u of urls) {
+    await new Promise((ok) => {
+      const x = new XMLHttpRequest();
+      x.open('GET', u); x.responseType = 'arraybuffer';
+      x.onloadend = ok; x.send();
+    });
+  }
+  document.title = 'range-done';
+});
+</script>`),
+  },
+  '/page-hls.html': {
+    headers: SET_COOKIE,
+    body: page('hls', `<h1>hls</h1><script>
+window.addEventListener('load', async () => {
+  try {
+    const master = await (await fetch('/hls/master.m3u8')).text();
+    const uris = master.split('\\n').filter((l) => l && !l.startsWith('#'));
+    for (const u of uris) await (await fetch('/hls/' + u)).text();
+    for (let i = 0; i < 6; i++) await (await fetch('/hls/v720/seg' + i + '.ts')).arrayBuffer();
+  } catch (e) {}
+  document.title = 'hls-done';
+});
+</script>`),
+  },
+  '/page-dynamic.html': {
+    body: page('dynamic', `<h1>dynamic</h1><script>
+setTimeout(() => {
+  const v = document.createElement('video');
+  v.src = '/plain/late.mp4'; v.preload = 'none'; v.controls = true;
+  document.body.appendChild(v);
+}, 3000);
+</script>`),
+  },
+  '/page-iframe.html': {
+    body: page('iframe',
+      `<h1>iframe</h1><iframe src="${OTHER_ORIGIN}/frame-player.html" width=640 height=360></iframe>` +
+      `<iframe src="${OTHER_ORIGIN}/frame-player.html?small=1" width=200 height=120></iframe>`),
+  },
+  '/page-empty.html': { body: page('empty', '<h1>no media here</h1>') },
+};
+
+function hlsMaster() {
+  return [
+    '#EXTM3U',
+    '#EXT-X-VERSION:3',
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="aud",NAME="English",DEFAULT=YES,AUTOSELECT=YES,LANGUAGE="en",URI="audio/index.m3u8"',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2800000,RESOLUTION=1280x720,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
+    'v720/index.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=1400000,RESOLUTION=854x480,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
+    'v480/index.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=800000,RESOLUTION=640x360,CODECS="avc1.64001f,mp4a.40.2",AUDIO="aud"',
+    'v360/index.m3u8',
+    '',
+  ].join('\n');
+}
+
+function hlsMedia() {
+  const l = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0'];
+  for (let i = 0; i < 6; i++) l.push('#EXTINF:4.0,', `seg${i}.ts`);
+  l.push('#EXT-X-ENDLIST', '');
+  return l.join('\n');
+}
+
+const HLS_DRM = [
+  '#EXTM3U', '#EXT-X-VERSION:5', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0',
+  '#EXT-X-KEY:METHOD=SAMPLE-AES,URI="skd://x",KEYFORMAT="com.apple.streamingkeydelivery",KEYFORMATVERSIONS="1"',
+  '#EXTINF:4.0,', 'seg0.ts', '#EXTINF:4.0,', 'seg1.ts', '#EXT-X-ENDLIST', '',
+].join('\n');
+
+const MIME_M3U8 = 'application/vnd.apple.mpegurl';
+
+function mainHandler(req, res) {
+  const url = new URL(req.url, MAIN_ORIGIN);
+  const p = url.pathname;
+
+  if (p === '/login') {
+    return html(res, page('login', '<h1>logged in</h1>'), SET_COOKIE);
+  }
+  if (PAGES[p]) return html(res, PAGES[p].body, PAGES[p].headers);
+
+  if (p === '/plain/video.mp4') return media(req, res, 'video/mp4', 400000);
+  if (p === '/plain/late.mp4') return media(req, res, 'video/mp4', 300000);
+  if (p === '/plain/audio.mp3') return media(req, res, 'audio/mpeg', 60000);
+  if (p === '/direct/video.mp4') return media(req, res, 'video/mp4', 500000);
+  if (p === '/direct/noext') return media(req, res, 'video/mp4', 250000);
+  if (p === '/range/video.mp4') return media(req, res, 'video/mp4', 1000000);
+
+  if (p === '/secure/video.mp4') {
+    return hasCookie(req) ? media(req, res, 'video/mp4', 400000) : forbidden(res, 'cookie required');
+  }
+  if (p === '/ref/video.mp4') {
+    return (req.headers.referer || '').startsWith(MAIN_ORIGIN + '/')
+      ? media(req, res, 'video/mp4', 400000)
+      : forbidden(res, 'referer required');
+  }
+
+  if (p === '/hls-drm/master.m3u8') return send(res, 200, MIME_M3U8, HLS_DRM);
+  if (p === '/hls-drm/seg0.ts' || p === '/hls-drm/seg1.ts') return media(req, res, 'video/mp2t', 30000);
+
+  if (p.startsWith('/hls/')) {
+    if (!hasCookie(req)) return forbidden(res, 'cookie required');
+    if (p === '/hls/master.m3u8') return send(res, 200, MIME_M3U8, hlsMaster());
+    const m = /^\/hls\/(v720|v480|v360|audio)\/(index\.m3u8|seg[0-5]\.ts)$/.exec(p);
+    if (m) {
+      if (m[2] === 'index.m3u8') return send(res, 200, MIME_M3U8, hlsMedia());
+      return media(req, res, 'video/mp2t', 30000);
+    }
+  }
+
+  return send(res, 404, 'text/plain', 'Not found');
+}
+
+function otherHandler(req, res) {
+  const p = new URL(req.url, OTHER_ORIGIN).pathname;
+  if (p === '/frame-player.html') {
+    const small = new URL(req.url, 'http://x').searchParams.has('small');
+    return html(res, page('frame', `<video preload="none" src="/frame/video.mp4${small ? '?small=1' : ''}" controls></video>`));
+  }
+  if (p === '/frame/video.mp4') return media(req, res, 'video/mp4', 350000);
+  return send(res, 404, 'text/plain', 'Not found');
+}
+
+export async function startServers() {
+  const log = [];
+  const wrap = (port, handler) => http.createServer((req, res) => {
+    log.push({ port, method: req.method, url: req.url, headers: { ...req.headers } });
+    try { handler(req, res); } catch (e) { res.writeHead(500); res.end(String(e)); }
+  });
+  const servers = [wrap(MAIN_PORT, mainHandler), wrap(OTHER_PORT, otherHandler)];
+  const ports = [MAIN_PORT, OTHER_PORT];
+  await Promise.all(servers.map((s, i) => new Promise((resolve, reject) => {
+    s.once('error', reject);
+    s.listen(ports[i], HOST, resolve);
+  })));
+  return {
+    log,
+    stop: () => Promise.all(servers.map((s) => new Promise((r) => {
+      s.close(() => r());
+      s.closeAllConnections?.();
+    }))).then(() => {}),
+  };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  await startServers();
+  console.log(`MAIN  ${MAIN_ORIGIN}`);
+  console.log(`OTHER ${OTHER_ORIGIN}`);
+  for (const k of Object.keys(PAGES)) console.log(`  ${MAIN_ORIGIN}${k}`);
+  console.log(`  ${MAIN_ORIGIN}/login`);
+  console.log(`  ${MAIN_ORIGIN}/direct/video.mp4`);
+  console.log(`  ${MAIN_ORIGIN}/direct/noext?id=1`);
+  console.log(`  ${MAIN_ORIGIN}/hls-drm/master.m3u8`);
+}

@@ -1,0 +1,22 @@
+appId: uz.oqim.app
+productName: Oqim
+directories:
+  buildResources: build
+files:
+  - '!**/.vscode/*'
+  - '!src/*'
+  - '!assets/*'
+  - '!electron.vite.config.ts'
+  - '!{eslint.config.mjs,.gitignore,CLAUDE.md,README.md}'
+  - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Oqim-Setup-${version}.exe
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  artifactName: Oqim-Setup-${version}.exe
+# yt-dlp va ffmpeg bu yerga qo'shilmaydi — keyingi bosqichda userData'ga yuklanadi.

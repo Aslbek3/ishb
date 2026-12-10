@@ -1,0 +1,46 @@
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+body {
+  font: 13px system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #1f2328;
+  background: #e9ecf1;
+  user-select: none;
+  -webkit-user-select: none;
+}
+button { font: inherit; color: inherit; cursor: pointer; border: 0; background: none; padding: 0; }
+input { font: inherit; user-select: text; -webkit-user-select: text; }
+
+.chrome { display: flex; flex-direction: column; height: 100%; }
+
+.tabs { height: 36px; flex: none; display: flex; align-items: flex-end; gap: 2px; padding: 4px 6px 0; background: #dde1e8; overflow: hidden; }
+.tab { flex: 0 1 200px; min-width: 40px; height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 10px; border-radius: 8px 8px 0 0; background: transparent; cursor: default; }
+.tab:hover { background: #eceff4; }
+.tab.active { background: #fff; }
+.tab-icon { width: 16px; height: 16px; flex: none; border-radius: 3px; }
+.tab-icon.placeholder { background: #b8bfcb; border-radius: 50%; }
+.tab-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.spinner { width: 12px; height: 12px; flex: none; border: 2px solid #c5cbd6; border-top-color: #2a6df4; border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.tab-close, .icon-btn, .chip-x, .new-tab { display: inline-flex; align-items: center; justify-content: center; border-radius: 6px; }
+.tab-close { width: 18px; height: 18px; flex: none; font-size: 14px; line-height: 1; }
+.tab-close:hover, .chip-x:hover { background: #d3d8e0; }
+.new-tab { width: 28px; height: 28px; margin-bottom: 2px; font-size: 18px; flex: none; }
+.new-tab:hover { background: #eceff4; }
+
+.toolbar { height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: #fff; border-bottom: 1px solid #d8dce3; }
+.icon-btn { width: 32px; height: 32px; font-size: 16px; }
+.icon-btn:hover:not(:disabled) { background: #eceff4; }
+.icon-btn:disabled { opacity: 0.35; cursor: default; }
+.icon-btn.on { color: #e5a100; }
+.icon-btn.toggled { background: #dfe9ff; }
+.address { flex: 1; min-width: 0; height: 30px; padding: 0 14px; border: 1px solid transparent; border-radius: 15px; background: #eef0f4; outline: none; }
+.address:focus { background: #fff; border-color: #2a6df4; }
+.tr-btn { height: 28px; min-width: 32px; padding: 0 6px; font-size: 11px; font-weight: 600; border-radius: 6px; }
+.tr-btn:hover { background: #eceff4; }
+
+.bookmarks { height: 32px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 8px; overflow: hidden; background: #f6f7f9; border-bottom: 1px solid #d8dce3; }
+.chip { flex: none; max-width: 180px; height: 24px; display: flex; align-items: center; gap: 2px; padding: 0 2px 0 10px; border-radius: 12px; background: #e6e9ef; }
+.chip:hover { background: #dbe0e8; }
+.chip-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chip-x { width: 18px; height: 18px; font-size: 12px; flex: none; }
+.empty { color: #7a828e; }

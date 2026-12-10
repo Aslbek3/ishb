@@ -1,43 +1,26 @@
-# UstaTop
+# Oqim
 
-Ishonchli ustalarni mijozlar bilan bog'laydigan platforma — demo versiya.
+Video yuklagich brauzer (Electron + React + TypeScript).
 
-**Jonli sayt:** https://aslbek3.github.io/ishtop3/
+> Holat: skelet. Ushlash va yuklash modullari keyingi bosqichlarda qo'shiladi.
 
-## Nima qiladi
-
-Odamlar santexnik, elektrik, mebel ustasi va boshqa mutaxassislarni
-topadi, narx va sharhlarni ko'radi, onlayn buyurtma beradi.
-
-## Tarkibi
-
-| Fayl | Tavsif |
-|---|---|
-| `public/index.html` | Barcha ekranlar (bosh sahifa, qidiruv, profil, buyurtma, panel) |
-| `public/css/style.css` | Mobil-first dizayn |
-| `public/js/main.js` | Ekranlar almashishi, qidiruv, buyurtma mantiqi |
-| `startup.md` | Barcha startup g'oyalari va biznes-rejalar arxivi |
-
-Backend yo'q — sof statik sayt. Buyurtmalar hozircha serverga
-yuborilmaydi, ustalar ro'yxati namuna uchun.
-
-## Mahalliy ishga tushirish
-
+## Ishga tushirish
 ```bash
-cd public
-python -m http.server 8000
-# brauzerda: http://localhost:8000
+npm install
+npm run dev
 ```
 
-## Deploy
+## Buyruqlar
+| Buyruq | Vazifa |
+| --- | --- |
+| `npm run dev` | Ishlab chiqish rejimi |
+| `npm run typecheck` | Tiplarni tekshirish |
+| `npm run lint` | ESLint |
+| `npm run build` | Typecheck + build |
+| `npm run build:win` | Windows x64 o'rnatuvchi (NSIS) |
 
-Sayt `gh-pages` branchidan GitHub Pages orqali chiqariladi.
-`public/` papkasidagi o'zgarishlardan keyin:
+## Tuzilma
+Batafsil: [CLAUDE.md](CLAUDE.md).
 
-```bash
-git subtree push --prefix public origin gh-pages
-```
-
-## Holati
-
-Bu demo versiya. Keyingi bosqichlar `startup.md` faylida.
+## Eslatma
+DRM bilan himoyalangan kontent yuklanmaydi.
