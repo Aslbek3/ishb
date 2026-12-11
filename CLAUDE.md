@@ -3,6 +3,10 @@
 Electron brauzer: sahifadagi videoni aniqlaydi (ushlash) va yuklab oladi (yt-dlp + ffmpeg).
 Paket ID: `uz.oqim.app`. Til: TypeScript (strict). Skelet: electron-vite (react-ts) + electron-builder.
 
+## Hujjatlar (avval o'qi)
+- `MALUMOT.md` — buyruqlar, yo'llar, muhit o'zgaruvchilari, dvigatel rejimlari, push va reliz tartibi, test portlari
+- `ish.md` — qilingan va qilinmagan ishlar (har bosqichdan keyin yangila)
+
 ## Papka tuzilishi
 - `src/main/` — asosiy jarayon (oyna, tab, IPC, JSON store)
 - `src/main/capture/` — ushlash: netSniffer (tarmoq), drmCheck, variants (sifatlar), overlay (tugma); hook: `src/preload/captureHook.ts`
