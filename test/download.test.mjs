@@ -194,7 +194,7 @@ test('9. tezlik va progress hisoblanadi', async () => {
   const { q } = makeQueue()
   const speeds = []
   q.on('progress', (e) => { if (e.status === 'active' && e.speed > 0) speeds.push(e.speed) })
-  const t = q.add(req('/pattern/data.bin?size=3000000&delay=40'))
+  const t = q.add(req('/pattern/data.bin?size=3000000&delay=150'))
   await until(() => q.get(t.id).status === 'done')
   assert.ok(speeds.length > 0, 'tezlik hodisalari')
   assert.equal(q.get(t.id).progress, 1)
