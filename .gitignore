@@ -12,3 +12,4 @@ release/
 .artifacts/
 .run/
 .test-build-ytdlp/
+*.tsbuildinfo

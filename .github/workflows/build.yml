@@ -1,0 +1,123 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # .npmrc dagi npmmirror o'rniga rasmiy GitHub manbasi
+  npm_config_electron_mirror: https://github.com/electron/electron/releases/download/
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+# e2e skriptlari "shart bajarilmadi" holatida 3 kod bilan chiqadi (masalan: OS ffmpeg'ni bloklamayapti).
+# Bu yiqilish emas, lekin jimgina o'tib ketmasligi uchun ogohlantirish chiqariladi.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-tools
+
+      - name: typecheck
+        run: npm run typecheck
+
+      - name: lint
+        run: npm run lint
+
+      - name: unit va integratsiya testlari (haqiqiy ffmpeg)
+        run: npm test
+
+      - name: build
+        run: npm run build
+
+      - name: e2e (capture, fallback, UI, yt-dlp)
+        run: |
+          fail=0
+          for f in test/e2e.mjs test/e2e-fallback.mjs test/e2e-ui.mjs test/e2e-ytdlp.mjs; do
+            echo "::group::$f"
+            node "$f"; code=$?
+            echo "::endgroup::"
+            if [ $code -eq 3 ]; then
+              echo "::notice title=$f o'tkazib yuborildi::bloklangan ffmpeg sharti bu yerda yo'q (fallback-only jobida taqlid qilinadi)"
+            elif [ $code -ne 0 ]; then
+              echo "::error title=$f yiqildi::chiqish kodi $code"
+              fail=1
+            fi
+          done
+          exit $fail
+
+      - name: artefaktlar (yiqilganda)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-artifacts
+          path: test/.artifacts
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: o'rnatuvchi (NSIS x64)
+        run: npx electron-builder --win nsis --x64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Oqim-Setup
+          path: dist/Oqim-Setup-*.exe
+          retention-days: 14
+          if-no-files-found: error
+
+  # Bloklangan ffmpeg muhitini taqlid qiladi: engineMode=js + engine.json "blocked". OS bloki CI'da yo'q,
+  # shuning uchun zaxira yo'l (yt-dlp native + mux.js) ffmpeg o'rnatilgan mashinada ham sinaladi.
+  fallback-only:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      OQIM_SIMULATE_BLOCKED: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-tools
+
+      - name: build
+        run: npm run build
+
+      - name: e2e-fallback (engineMode=js)
+        run: node test/e2e-fallback.mjs
+
+      - name: e2e-ui (engineMode=js)
+        run: node test/e2e-ui.mjs
+
+      - name: artefaktlar (yiqilganda)
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fallback-artifacts
+          path: test/.artifacts
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [build, fallback-only]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Oqim-Setup
+          path: release
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: release/Oqim-Setup-*.exe
+          generate_release_notes: true

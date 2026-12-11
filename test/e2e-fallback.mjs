@@ -1,13 +1,13 @@
 // E2E: ffmpeg HAQIQATAN bloklangan (Application Control), yt-dlp ishlaydi → zaxira rejim.
 // node test/e2e-fallback.mjs  (avval `npm run build`). OQIM_TEST_BINDIR — yt-dlp.exe + bloklangan ffmpeg/ffprobe turgan papka.
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
-import { cdpEval, ctx, dumpArtifacts, makeWaitForState, maybeRepeat, recordStep, startWatchdog, stopWithin } from './helpers.mjs'
+import { cdpEval, ctx, requireBlockedFfmpeg, testSettings, writeSimulatedEngine, dumpArtifacts, makeWaitForState, maybeRepeat, recordStep, startWatchdog, stopWithin } from './helpers.mjs'
 
 maybeRepeat(fileURLToPath(import.meta.url))
 startWatchdog(12 * 60_000, 'e2e-fallback')
@@ -22,15 +22,7 @@ let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
 
-// Shart: OS ffmpeg'ni HAQIQATAN bloklaydi. Siyosat vaqti-vaqti bilan o'tkazib yuboradi (test:repeat: 20 dan 6 tasida) —
-// u holda bu test ma'nosiz: yiqilish deb emas, 'shart bajarilmadi' (kod 3) deb hisoblanadi.
-{
-  const probe = spawnSync(join(BIN, 'ffmpeg.exe'), ['-version'], { timeout: 20000, windowsHide: true })
-  if (probe.status === 0) {
-    console.log('SKIP: OS hozir ffmpeg\'ni bloklamayapti — "haqiqiy bloklangan ffmpeg" sharti bajarilmadi')
-    process.exit(3)
-  }
-}
+requireBlockedFfmpeg(BIN)
 const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const chrome = async (expr) => {
   const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('page=chrome'))
@@ -48,7 +40,8 @@ M = servers.main
 const userData = mkdtempSync(join(tmpdir(), 'oqim-e2efb-'))
 const out = join(userData, 'out')
 mkdirSync(out, { recursive: true })
-writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: out, fileTemplate: '{sarlavha}' }))
+writeFileSync(join(userData, 'settings.json'), testSettings({ downloadDir: out }))
+writeSimulatedEngine(userData)
 const app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--user-data-dir=${userData}`], {
   env: { ...process.env, OQIM_BIN_DIR: BIN },
   stdio: 'ignore'

@@ -1,0 +1,35 @@
+name: setup-tools
+description: Node 20 + npm ci + yt-dlp.exe + haqiqiy ffmpeg/ffprobe (OQIM_TEST_BINDIR)
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 20
+        cache: npm
+
+    - name: npm ci
+      shell: bash
+      run: npm ci
+
+    - name: ffmpeg o'rnatish (choco) va yt-dlp yuklash
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        choco install ffmpeg -y --no-progress
+        $bin = Join-Path $env:RUNNER_TEMP 'oqim-bin'
+        New-Item -ItemType Directory -Force $bin | Out-Null
+        # choco'ning bin/ papkasida faqat shim bor (nusxalab bo'lmaydi) — haqiqiy exe lib/ ichida
+        $lib = 'C:\ProgramData\chocolatey\lib\ffmpeg'
+        $ff = Get-ChildItem $lib -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+        $fp = Get-ChildItem $lib -Recurse -Filter ffprobe.exe | Select-Object -First 1
+        if (-not $ff -or -not $fp) { throw 'ffmpeg/ffprobe topilmadi' }
+        Copy-Item $ff.FullName, $fp.FullName $bin
+        Invoke-WebRequest -Uri 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe' -OutFile (Join-Path $bin 'yt-dlp.exe')
+        # PATH: ffmpeg/ffprobe shu papkadan
+        Add-Content $env:GITHUB_PATH $bin
+        Add-Content $env:GITHUB_ENV "OQIM_TEST_BINDIR=$bin"
+        Add-Content $env:GITHUB_ENV "OQIM_TEST_YTDLP=$(Join-Path $bin 'yt-dlp.exe')"
+        & (Join-Path $bin 'ffmpeg.exe') -version | Select-Object -First 1
+        & (Join-Path $bin 'ffprobe.exe') -version | Select-Object -First 1
+        & (Join-Path $bin 'yt-dlp.exe') --version

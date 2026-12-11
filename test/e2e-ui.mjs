@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
-import { cdpEval, startWatchdog, stopWithin } from './helpers.mjs'
+import { cdpEval, requireBlockedFfmpeg, startWatchdog, stopWithin, testSettings, writeSimulatedEngine } from './helpers.mjs'
 
 startWatchdog(25 * 60_000, 'e2e-ui')
 
@@ -21,6 +21,7 @@ const INSPECT = 9337
 let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
+requireBlockedFfmpeg(BIN)
 
 const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const targets = async () => (await fetch(`http://127.0.0.1:${CDP}/json`)).json()
@@ -61,7 +62,8 @@ M = servers.main
 const userData = mkdtempSync(join(tmpdir(), 'oqim-ui-'))
 const out = join(userData, 'out')
 mkdirSync(out, { recursive: true })
-writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: out, fileTemplate: '{sarlavha}' }))
+writeFileSync(join(userData, 'settings.json'), testSettings({ downloadDir: out }))
+writeSimulatedEngine(userData)
 let app
 const launch = () => {
   app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
@@ -262,7 +264,7 @@ try {
 
   await quit()
   const gone = join(userData, 'yo‘q-papka')
-  writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: gone, fileTemplate: '{sarlavha}', firstRunAck: true }))
+  writeFileSync(join(userData, 'settings.json'), testSettings({ downloadDir: gone, firstRunAck: true }))
   launch()
   await waitFor(async () => (await find(isPage('chrome'))) && (await mainEval('typeof __ui')) === 'function', 40000, 'uchinchi ishga tushish')
 

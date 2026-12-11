@@ -186,3 +186,32 @@ export function startWatchdog(ms, name) {
 
 /** server.stop() osilib qolmasligi uchun. */
 export const stopWithin = (p, ms = 8000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))])
+
+// ---------- bloklangan ffmpeg sharti ----------
+/** OQIM_SIMULATE_BLOCKED=1: bloklangan muhitni taqlid qiladi (CI'da OS bloki yo'q): engineMode=js + engine.json. */
+export const SIM_BLOCKED = process.env.OQIM_SIMULATE_BLOCKED === '1'
+
+/** Sozlamalar JSON'i; taqlid rejimida engineMode='js'. */
+export const testSettings = (extra = {}) => JSON.stringify({ lang: 'uz', fileTemplate: '{sarlavha}', ...(SIM_BLOCKED ? { engineMode: 'js' } : {}), ...extra })
+
+/** Taqlid rejimida userData/engine.json ni 'bloklangan' deb yozadi (ilova js rejimda probe qilmaydi). */
+export function writeSimulatedEngine(userData) {
+  if (!SIM_BLOCKED) return
+  writeFileSync(
+    join(userData, 'engine.json'),
+    JSON.stringify({ remuxEngine: 'js', ffmpeg: 'blocked', ffprobe: 'blocked', detail: 'simulated (OQIM_SIMULATE_BLOCKED)', checkedAt: Date.now() })
+  )
+}
+
+/**
+ * Shart: OS ffmpeg'ni HAQIQATAN bloklaydi. Siyosat vaqti-vaqti bilan o'tkazib yuboradi; bloklamasa test ma'nosiz —
+ * yiqilish emas, `shart bajarilmadi` (kod 3). Taqlid rejimida tekshirilmaydi.
+ */
+export function requireBlockedFfmpeg(bin) {
+  if (SIM_BLOCKED) return
+  const probe = spawnSync(join(bin, 'ffmpeg.exe'), ['-version'], { timeout: 20000, windowsHide: true })
+  if (probe.status === 0) {
+    console.log('SKIP: OS hozir ffmpeg ni bloklamayapti — "haqiqiy bloklangan ffmpeg" sharti bajarilmadi (taqlid uchun OQIM_SIMULATE_BLOCKED=1)')
+    process.exit(3)
+  }
+}
