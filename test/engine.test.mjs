@@ -1,6 +1,5 @@
 // ffmpeg bloklanishini aniqlash (probeEngine) va yt-dlp native HLS zaxira yuklovchisi testlari.
-// DIQQAT: test/server.mjs 8101/8102 portlarini band qiladi — download.test.mjs bilan PARALLEL ishlatmang
-// (`node --test --test-concurrency=1` yoki alohida).
+// Test server portlari OS tomonidan beriladi (listen(0)): boshqa test fayllari bilan to'qnashmaydi.
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -13,7 +12,7 @@ import ts from 'typescript'
 import { patternBuffer, startServers } from './server.mjs'
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
-const M = 'http://127.0.0.1:8101'
+let M = ''
 const YTDLP =
   process.env.OQIM_TEST_YTDLP ||
   'C:\\Users\\aslbe\\AppData\\Local\\Temp\\claude\\s\\369845221717\\scratchpad\\bin-dl\\yt-dlp.exe'
@@ -236,6 +235,7 @@ function mkTask(over = {}) {
 
 ytTest('ytdlp native: downloads HLS, sends cookie/UA/referer/custom header, deletes cookie file, reports progress', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-ok')
     const tmp = join(work, 'yt-ok-tmp')
@@ -265,7 +265,7 @@ ytTest('ytdlp native: downloads HLS, sends cookie/UA/referer/custom header, dele
       assert.equal(r.headers['user-agent'], 'OqimTestUA/1.0')
       assert.equal(r.headers.referer, `${M}/page-hls.html`)
       assert.equal(r.headers['x-oqim-test'], 'custom-1')
-      assert.equal(r.headers.host, '127.0.0.1:8101')
+      assert.equal(r.headers.host, new URL(M).host)
     }
   } finally {
     await servers.stop()
@@ -274,6 +274,7 @@ ytTest('ytdlp native: downloads HLS, sends cookie/UA/referer/custom header, dele
 
 ytTest('ytdlp native: missing cookie -> TOKEN_EXPIRED, no cookie file left', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-403')
     const tmp = join(work, 'yt-403-tmp')
@@ -294,6 +295,7 @@ ytTest('ytdlp native: missing cookie -> TOKEN_EXPIRED, no cookie file left', asy
 
 ytTest('ytdlp native: abort kills process tree, throws AbortError, removes partials + cookie file', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-abort')
     const tmp = join(work, 'yt-abort-tmp')
@@ -359,6 +361,7 @@ async function pauseAfter(outBase, task, bytes, tmp) {
 
 ytTest('ytdlp native: pause keeps .part, resume continues (no restart, no progress drop)', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-resume')
     const tmp = join(work, 'yt-resume-tmp')
@@ -390,6 +393,7 @@ ytTest('ytdlp native: pause keeps .part, resume continues (no restart, no progre
 
 ytTest('ytdlp native: HLS .part without .ytdl (cannot resume) -> .part dropped, restarts, resumedFromScratch=true, output NOT corrupted', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-scratch')
     const tmp = join(work, 'yt-scratch-tmp')
@@ -414,6 +418,7 @@ ytTest('ytdlp native: HLS .part without .ytdl (cannot resume) -> .part dropped, 
 
 ytTest('ytdlp native: cancel (cleanupOnAbort true) removes .part and .ytdl', async () => {
   const servers = await startServers()
+  M = servers.main
   try {
     const dir = join(work, 'yt-cancel')
     const tmp = join(work, 'yt-cancel-tmp')

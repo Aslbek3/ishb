@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { formatSelector, runPageJob, type PageEnv } from '../ytdlp/pageJob'
 import { rename, rm } from 'node:fs/promises'
 import { ErrorCode, OqimError } from '../../shared/errors'
 import {
@@ -37,6 +38,9 @@ export interface QueueDeps {
   engine?: () => EngineInfo | null
   ytdlp?: typeof runYtdlpNative
   stream?: typeof runStreamJob
+  /** yt-dlp sahifa rejimi (kind: 'page'): spawn, cookie manbasi, tmp/log papkalari */
+  pageEnv?: (bins: Bins) => PageEnv
+  page?: typeof runPageJob
 }
 
 interface Running {
@@ -184,7 +188,6 @@ export class DownloadQueue extends EventEmitter {
       this.changed(task)
     }
     try {
-      if (task.source === 'ytdlp') throw new OqimError(ErrorCode.SITE_UNSUPPORTED, 'yt-dlp manbasi hali qo‘llab-quvvatlanmaydi')
       const bins = await this.deps.ensureBins((e) => this.emit('binaries', e))
       if (r.ac.signal.aborted) throw new DOMException('aborted', 'AbortError')
       mkdirSync(dirname(task.outputPath), { recursive: true })
@@ -195,7 +198,11 @@ export class DownloadQueue extends EventEmitter {
       const mode = this.deps.getSettings().engineMode ?? 'auto'
       // js — ffmpeg umuman chaqirilmaydi; ffmpeg — majburan ffmpeg (bloklangan bo'lsa ham); auto — probe natijasi
       const useJs = mode === 'js' || (mode === 'auto' && info?.remuxEngine === 'js')
-      if (task.kind === 'file') {
+      if (task.kind === 'page') {
+        await this.runPage(task, bins, !useJs, onProgress, r.ac.signal)
+        task.progress = 1
+        task.speed = 0
+      } else if (task.kind === 'file') {
         await runFileJob({ task, partPath: part, signal: r.ac.signal, onProgress, refreshContext: this.deps.refreshContext })
         task.progress = 1
         task.speed = 0
@@ -235,6 +242,27 @@ export class DownloadQueue extends EventEmitter {
       this.changed(task, true)
       this.pump()
     }
+  }
+
+  /** Ushlanmagan sahifa: to'liq manzil yt-dlp'ga beriladi (cookie fayli har ishga tushirishda alohida, tugagach o'chadi). */
+  private async runPage(task: DownloadTask, bins: Bins, canMerge: boolean, onProgress: (p: ProgressInfo) => void, signal: AbortSignal): Promise<void> {
+    const env = this.deps.pageEnv?.(bins)
+    if (!env) throw new OqimError(ErrorCode.YTDLP_FAIL, 'yt-dlp muhiti sozlanmagan')
+    const res = await (this.deps.page ?? runPageJob)({
+      ...env,
+      req: { url: task.url, headers: task.headers },
+      jobId: task.id,
+      selector: task.quality?.formatId || formatSelector(null, canMerge),
+      playlist: !!task.quality?.playlist,
+      canMerge,
+      ffmpegDir: canMerge ? dirname(bins.ffmpeg) : undefined,
+      outBase: task.outputPath.replace(/\.mp4$/i, ''),
+      signal,
+      onProgress,
+      // pauzada .part saqlanadi (yt-dlp o'zi davom ettiradi); bekor qilinganda o'chiriladi
+      cleanupOnAbort: () => this.running.get(task.id)?.reason !== 'pause'
+    })
+    task.outputPath = res.file
   }
 
   private warn(task: DownloadTask, code: ErrorCode): void {

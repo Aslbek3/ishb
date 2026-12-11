@@ -9,7 +9,33 @@ export const ARTIFACT_DIR = join(root, 'test', '.artifacts')
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Oxirgi kuzatilgan vazifa + papka (artefakt uchun). */
-export const ctx = { task: null, dir: null, validate: null, note: '' }
+export const ctx = {
+  task: null,
+  dir: null,
+  validate: null,
+  note: '',
+  /** Progress log qatorlari (waitForState har qadamda yozadi) */
+  log: [],
+  /** Qadamlar: o'tganlar ro'yxati va yiqilgani (raqami bilan) */
+  steps: { passed: [], failed: null },
+  t0: Date.now()
+}
+
+/** Progress log: stdout'ga va artefakt uchun xotiraga. */
+export function log(msg) {
+  const line = `[+${((Date.now() - ctx.t0) / 1000).toFixed(1)}s] ${msg}`
+  ctx.log.push(line)
+  console.log(line)
+}
+
+const stepNo = (name) => Number(/^(\d+)/.exec(name)?.[1] ?? NaN)
+
+/** Qadam natijasini yozadi (raqami nomning boshidan olinadi: "5. ..." -> 5). */
+export function recordStep(name, error) {
+  if (error) ctx.steps.failed = { n: stepNo(name), name, error: String(error?.message ?? error) }
+  else ctx.steps.passed.push({ n: stepNo(name), name })
+  log(`qadam ${error ? 'YIQILDI' : "o'tdi"}: ${name}`)
+}
 
 function head64(file) {
   try {
@@ -49,6 +75,8 @@ export async function dumpArtifacts(name, extra = {}) {
   if (task?.outputPath && existsSync(task.outputPath) && ctx.validate) {
     try { validation = await ctx.validate(task.outputPath) } catch (e) { validation = { error: String(e) } }
   }
+  writeFileSync(join(dir, 'steps.json'), JSON.stringify(ctx.steps, null, 2))
+  writeFileSync(join(dir, 'wait.log'), ctx.log.join('\n') + '\n')
   writeFileSync(join(dir, 'files.json'), JSON.stringify({ outDir: ctx.dir, files, validation, note: ctx.note, ...extra }, null, 2))
   return dir
 }
@@ -59,12 +87,28 @@ export async function dumpArtifacts(name, extra = {}) {
  */
 export function makeWaitForState(get) {
   return async function waitForState(id, states, timeoutMs = 15000) {
-    const end = Date.now() + timeoutMs
+    const start = Date.now()
+    const end = start + timeoutMs
+    const tag = String(id).slice(0, 8)
     let t
+    let lastKey = ''
+    let lastBeat = 0
     while (Date.now() < end) {
       t = await get(id)
       if (t) ctx.task = t
-      if (t && states.includes(t.status)) return t
+      const now = Date.now()
+      const key = t ? `${t.status}|${t.errorCode ?? ''}` : 'yo‘q'
+      // har holat o'zgarishida va har 5 soniyada: qaysi holatda qancha kutgani ko'rinadi
+      if (key !== lastKey || now - lastBeat >= 5000) {
+        lastKey = key
+        lastBeat = now
+        const pr = t && t.progress !== null && t.progress !== undefined ? ` ${Math.round(t.progress * 100)}%` : ''
+        log(`waitForState ${tag} [${states}] holat=${t ? t.status : 'yo‘q'}${pr} kutildi=${((now - start) / 1000).toFixed(1)}s/${(timeoutMs / 1000).toFixed(0)}s`)
+      }
+      if (t && states.includes(t.status)) {
+        log(`waitForState ${tag} -> ${t.status} (${((Date.now() - start) / 1000).toFixed(1)}s)`)
+        return t
+      }
       await sleep(100)
     }
     throw new Error(`waitForState(${id}, [${states}], ${timeoutMs}) vaqt tugadi; oxirgi holat: ${t ? `${t.status} ${t.errorCode ?? ''} ${t.errorDetail ?? ''}` : 'vazifa yo‘q'}`)
@@ -78,17 +122,67 @@ export function maybeRepeat(file) {
   const n = Number(process.argv[i + 1]) || 1
   const args = process.argv.slice(2).filter((_, k) => !(k === i - 2 || k === i - 1))
   let pass = 0
+  let skipped = 0
   const fails = []
   for (let r = 1; r <= n; r++) {
     const res = spawnSync(process.execPath, [file, ...args], { env: { ...process.env, OQIM_REPEAT_CHILD: '1' }, encoding: 'utf8', maxBuffer: 1 << 26 })
     const ok = res.status === 0
-    console.log(`[repeat ${r}/${n}] ${ok ? 'PASS' : 'FAIL'}`)
-    if (ok) pass++
+    // 3 — SHART BAJARILMADI (masalan OS ffmpeg'ni hozir bloklamayapti): yiqilish ham, o'tish ham emas
+    const skip = res.status === 3
+    console.log(`[repeat ${r}/${n}] ${skip ? 'SKIP (shart bajarilmadi)' : ok ? 'PASS' : 'FAIL'}`)
+    if (skip) skipped++
+    else if (ok) pass++
     else {
       fails.push(r)
       console.log((res.stdout + res.stderr).split('\n').filter((l) => /FAIL|yiqildi|✖|Error/.test(l)).slice(0, 8).join('\n'))
     }
   }
-  console.log(`\n${pass}/${n} o‘tdi${fails.length ? `; yiqilganlar: ${fails.join(', ')}` : ''}`)
-  process.exit(pass === n ? 0 : 1)
+  console.log(`\n${pass}/${n} o‘tdi${skipped ? `; ${skipped} ta o‘tkazib yuborildi (shart bajarilmadi)` : ''}${fails.length ? `; yiqilganlar: ${fails.join(', ')}` : ''}`)
+  process.exit(fails.length ? 1 : skipped ? 3 : 0)
 }
+
+/**
+ * CDP Runtime.evaluate — VAQT CHEGARASI bilan. Chegarasiz variant WebSocket javobi kelmay qolsa butun testni
+ * cheksiz osib qo'yardi (test:repeat 15-takrorida aynan shunday bo'lgan). Muddat tugasa xato tashlanadi
+ * (waitFor qayta urinadi, boshqa joyda test yiqiladi va artefakt yoziladi).
+ */
+export async function cdpEval(wsUrl, expression, timeoutMs = 20000) {
+  const ws = new WebSocket(wsUrl)
+  let timer
+  try {
+    await new Promise((resolve, reject) => {
+      timer = setTimeout(() => reject(new Error(`CDP ulanish vaqti tugadi (${timeoutMs} ms)`)), timeoutMs)
+      ws.onopen = resolve
+      ws.onerror = () => reject(new Error('CDP ulanish xatosi'))
+    })
+    const res = await new Promise((resolve, reject) => {
+      clearTimeout(timer)
+      timer = setTimeout(() => reject(new Error(`CDP javob vaqti tugadi (${timeoutMs} ms): ${expression.slice(0, 80)}`)), timeoutMs)
+      ws.onmessage = (m) => {
+        const d = JSON.parse(m.data)
+        if (d.id === 1) resolve(d)
+      }
+      ws.onclose = () => reject(new Error('CDP ulanish yopildi'))
+      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
+    })
+    if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? 'eval error')
+    return res.result?.result?.value
+  } finally {
+    clearTimeout(timer)
+    try { ws.close() } catch { /* ignore */ }
+  }
+}
+
+/** Butun skript uchun qattiq muddat: oshsa artefakt yoziladi va jarayon 2 kod bilan tugaydi (osilib qolmaydi). */
+export function startWatchdog(ms, name) {
+  const t = setTimeout(async () => {
+    log(`WATCHDOG: ${name} ${(ms / 60000).toFixed(0)} daqiqada tugamadi`)
+    ctx.steps.failed ??= { n: NaN, name: 'watchdog', error: 'skript osilib qoldi' }
+    await dumpArtifacts(`watchdog-${name}`).catch(() => undefined)
+    process.exit(2)
+  }, ms)
+  t.unref()
+}
+
+/** server.stop() osilib qolmasligi uchun. */
+export const stopWithin = (p, ms = 8000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))])

@@ -12,7 +12,11 @@ export const ErrorCode = {
   /** Kodek JS bilan ishlanmaydi; fayl .ts bo'lib saqlandi (ogohlantirish) */
   UNSUPPORTED_CODEC: 'UNSUPPORTED_CODEC',
   BAD_OUTPUT: 'BAD_OUTPUT',
-  DASH_NO_INIT: 'DASH_NO_INIT'
+  DASH_NO_INIT: 'DASH_NO_INIT',
+  /** yt-dlp: sayt kirishni talab qiladi (401/403, 'Sign in to confirm') */
+  LOGIN_REQUIRED: 'LOGIN_REQUIRED',
+  /** yt-dlp boshqa sabab bilan yiqildi (oxirgi qatorlar tafsilotda) */
+  YTDLP_FAIL: 'YTDLP_FAIL'
 } as const
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]

@@ -8,12 +8,12 @@ import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { startServers } from './server.mjs'
-import { ctx, dumpArtifacts, makeWaitForState, maybeRepeat } from './helpers.mjs'
+import { ctx, dumpArtifacts, makeWaitForState, maybeRepeat, recordStep } from './helpers.mjs'
 
 maybeRepeat(fileURLToPath(import.meta.url))
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
-const M = 'http://127.0.0.1:8101'
+let M = ''
 const YTDLP = process.env.OQIM_TEST_YTDLP || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin-dl/yt-dlp.exe'
 const haveYtdlp = existsSync(YTDLP)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
@@ -36,6 +36,7 @@ before(async () => {
   ErrorCode = req('./shared/errors.js').ErrorCode
   validate = req('./main/download/validate.js')
   servers = await startServers()
+  M = servers.main
 })
 after(async () => {
   for (const q of queues) for (const t of q.list()) q.cancel(t.id)
@@ -50,7 +51,11 @@ function test(name, opts, fn) {
   if (typeof opts === 'function') { fn = opts; opts = {} }
   rawTest(name, opts, async (t) => {
     ctx.task = null
-    try { await fn(t) } catch (e) {
+    try {
+      await fn(t)
+      recordStep(name)
+    } catch (e) {
+      recordStep(name, e)
       const dir = await dumpArtifacts(name, { error: String(e?.message ?? e) }).catch(() => '?')
       console.log('ARTEFAKT:', dir)
       throw e

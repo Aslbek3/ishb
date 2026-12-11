@@ -1,5 +1,6 @@
 import type { Lang } from './i18n'
 import type { QualityOffer, QualityStart } from './capture'
+import type { YtdlpModalState, YtdlpStart } from './ytdlp'
 import type { ErrorCode } from './errors'
 
 export interface Settings {
@@ -63,7 +64,10 @@ export type TranslateLang = 'uz' | 'ru' | 'en'
 export type InternalPage = 'downloads' | 'history' | 'settings' | 'player'
 
 /** Modal ko'rinish (sifat oynasi / birinchi ochilish) uchun xabar. */
-export type ModalMessage = { kind: 'quality'; offer: QualityOffer } | { kind: 'firstrun' }
+export type ModalMessage =
+  | { kind: 'quality'; offer: QualityOffer }
+  | { kind: 'firstrun' }
+  | { kind: 'ytdlp'; state: YtdlpModalState }
 
 export interface SettingsView extends Settings {
   /** Haqiqatda ishlatiladigan yuklash papkasi */
@@ -98,6 +102,11 @@ export interface OqimApi {
   onSettingsWarning(cb: (oldDir: string) => void): () => void
   modalClose(): void
   qualityStart(req: QualityStart): Promise<DownloadTask | null>
+  /** Joriy sahifani to'liq manzil bilan yt-dlp'ga berish (format oynasini ochadi) */
+  ytdlpOpen(): void
+  ytdlpStart(req: YtdlpStart): Promise<DownloadTask | null>
+  /** LOGIN_REQUIRED: saytni yangi tabda ochadi va oynani yopadi */
+  ytdlpOpenSite(): void
   getSettings(): Promise<SettingsView>
   saveSettings(patch: Partial<Pick<Settings, 'fileTemplate'>>): Promise<SettingsView>
   chooseDownloadDir(): Promise<SettingsView>

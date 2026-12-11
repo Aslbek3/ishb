@@ -1,15 +1,15 @@
 // Dependency-free test servers for the Oqim video sniffer.
-// MAIN 127.0.0.1:8101, OTHER 127.0.0.1:8102 (cross-origin iframe host).
+// MAIN va OTHER (cross-origin iframe host) portlari OS tomonidan beriladi (listen(0)); haqiqiy manzil startServers() natijasida:
+// `{ main, other }` (masalan http://127.0.0.1:54321).
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { generateBrokenTs, generateTs, makeFragmentedMp4Parts } from './tsgen.mjs';
 
-const MAIN_PORT = 8101;
-const OTHER_PORT = 8102;
 const HOST = '127.0.0.1';
 const COOKIE = 'sid=oqim123';
-const MAIN_ORIGIN = `http://${HOST}:${MAIN_PORT}`;
-const OTHER_ORIGIN = `http://${HOST}:${OTHER_PORT}`;
+// startServers() 'listening' dan keyin to'ldiradi
+let MAIN_ORIGIN = '';
+let OTHER_ORIGIN = '';
 
 function send(res, status, type, body, extra = {}) {
   res.writeHead(status, {
@@ -126,6 +126,9 @@ function realMp4() {
 const page = (title, body) =>
   `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title></head><body>${body}</body></html>`;
 
+const ogPage = (title, video) =>
+  `<!doctype html><html><head><meta charset="utf-8"><title>${title}</title><meta property="og:video" content="@@MAIN@@${video}"><meta property="og:video:type" content="video/mp4"></head><body><h1>${title}</h1></body></html>`
+
 const PAGES = {
   '/page-cookie.html': {
     headers: SET_COOKIE,
@@ -169,6 +172,11 @@ window.addEventListener('load', async () => {
 });
 </script>`),
   },
+  // yt-dlp zaxirasi testlari: sahifada <video> yo'q (hech narsa ushlanmaydi), faqat og:video
+  '/og-page.html': { headers: {}, body: ogPage('og-page', '/plain/video.mp4') },
+  '/og-secure.html': { headers: SET_COOKIE, body: ogPage('og-secure', '/secure/video.mp4') },
+  '/og-ref.html': { headers: {}, body: ogPage('og-ref', '/ref/video.mp4') },
+  '/nothing.html': { headers: {}, body: '<!doctype html><html><head><meta charset="utf-8"><title>nothing</title></head><body><h1>video yo‘q</h1></body></html>' },
   // UI testi: real TS (H.264+AAC), segmentlar sekin keladi (pauza/davom/bekor uchun)
   '/page-tsreal.html': {
     headers: SET_COOKIE,
@@ -196,8 +204,8 @@ setTimeout(() => {
   },
   '/page-iframe.html': {
     body: page('iframe',
-      `<h1>iframe</h1><iframe src="${OTHER_ORIGIN}/frame-player.html" width=640 height=360></iframe>` +
-      `<iframe src="${OTHER_ORIGIN}/frame-player.html?small=1" width=200 height=120></iframe>`),
+      `<h1>iframe</h1><iframe src="@@OTHER@@/frame-player.html" width=640 height=360></iframe>` +
+      `<iframe src="@@OTHER@@/frame-player.html?small=1" width=200 height=120></iframe>`),
   },
   '/page-empty.html': { body: page('empty', '<h1>no media here</h1>') },
 };
@@ -239,7 +247,11 @@ function mainHandler(req, res) {
   if (p === '/login') {
     return html(res, page('login', '<h1>logged in</h1>'), SET_COOKIE);
   }
-  if (PAGES[p]) return html(res, PAGES[p].body, PAGES[p].headers);
+  if (p === '/forbidden-page.html') {
+    res.writeHead(403, { 'content-type': 'text/html; charset=utf-8' });
+    return res.end('<!doctype html><title>403</title><h1>403 Forbidden</h1>');
+  }
+  if (PAGES[p]) return html(res, PAGES[p].body.replaceAll('@@OTHER@@', OTHER_ORIGIN).replaceAll('@@MAIN@@', MAIN_ORIGIN), PAGES[p].headers);
 
   if (p === '/plain/video.mp4') return media(req, res, 'video/mp4', 400000);
   if (p === '/plain/late.mp4') return media(req, res, 'video/mp4', 300000);
@@ -327,18 +339,23 @@ function otherHandler(req, res) {
 
 export async function startServers() {
   const log = [];
-  const wrap = (port, handler) => http.createServer((req, res) => {
-    log.push({ port, method: req.method, url: req.url, headers: { ...req.headers } });
+  const wrap = (handler) => http.createServer((req, res) => {
+    log.push({ port: req.socket.localPort, method: req.method, url: req.url, headers: { ...req.headers } });
     try { handler(req, res); } catch (e) { res.writeHead(500); res.end(String(e)); }
   });
-  const servers = [wrap(MAIN_PORT, mainHandler), wrap(OTHER_PORT, otherHandler)];
-  const ports = [MAIN_PORT, OTHER_PORT];
-  await Promise.all(servers.map((s, i) => new Promise((resolve, reject) => {
+  const servers = [wrap(mainHandler), wrap(otherHandler)];
+  // Port 0: OS bo'sh port beradi; 'listening' hodisasini kutib, haqiqiy portni olamiz
+  const ports = await Promise.all(servers.map((s) => new Promise((resolve, reject) => {
     s.once('error', reject);
-    s.listen(ports[i], HOST, resolve);
+    s.once('listening', () => resolve(s.address().port));
+    s.listen(0, HOST);
   })));
+  MAIN_ORIGIN = `http://${HOST}:${ports[0]}`;
+  OTHER_ORIGIN = `http://${HOST}:${ports[1]}`;
   return {
     log,
+    main: MAIN_ORIGIN,
+    other: OTHER_ORIGIN,
     stop: () => Promise.all(servers.map((s) => new Promise((r) => {
       s.close(() => r());
       s.closeAllConnections?.();

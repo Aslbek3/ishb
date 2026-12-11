@@ -115,3 +115,7 @@ html[data-page='modal'] body, html[data-page='indicator'] body { background: tra
 .indicator .dl-bar { background: #374151; margin: 2px 0; }
 .indicator .dl-btn { background: #374151; color: #fff; }
 .indicator .dl-btn:hover { background: #4b5563; }
+
+.opt.off { opacity: 0.5; cursor: not-allowed; }
+.dlg-err { margin: 0; padding: 8px 10px; border-radius: 8px; background: #f3f4f6; color: #3c4350; font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 140px; overflow: auto; }
+.chk { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 8px; background: #f3f4f6; }

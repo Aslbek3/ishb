@@ -1,7 +1,8 @@
 import type { ErrorCode } from './errors'
 
 export type DownloadSource = 'net' | 'dom' | 'manual' | 'ytdlp'
-export type DownloadKind = 'file' | 'hls' | 'dash'
+/** page — ushlanmagan sahifa: to'liq manzil yt-dlp'ga beriladi (source: 'ytdlp') */
+export type DownloadKind = 'file' | 'hls' | 'dash' | 'page'
 export type DownloadStatus = 'queued' | 'active' | 'paused' | 'done' | 'failed' | 'cancelled'
 
 export interface DownloadQuality {
@@ -13,6 +14,10 @@ export interface DownloadQuality {
   audioUrl?: string
   /** DASH Representation id */
   repId?: string
+  /** page: yt-dlp format id (null/yo'q — eng yaxshi mp4) */
+  formatId?: string | null
+  /** page: butun pleylist */
+  playlist?: boolean
 }
 
 export interface DownloadAddRequest {

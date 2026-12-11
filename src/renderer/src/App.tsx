@@ -176,6 +176,15 @@ export default function App(): React.JSX.Element {
         ))}
         <button
           className="icon-btn"
+          data-testid="ytdlp-btn"
+          aria-label={tr('toolbar.ytdlp')}
+          title={tr('toolbar.ytdlp')}
+          onClick={() => window.oqim.ytdlpOpen()}
+        >
+          ⤓
+        </button>
+        <button
+          className="icon-btn"
           data-testid="open-downloads"
           aria-label={tr('downloads.title')}
           title={tr('downloads.title')}

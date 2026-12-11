@@ -6,28 +6,19 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
+import { cdpEval, startWatchdog, stopWithin } from './helpers.mjs'
+
+startWatchdog(10 * 60_000, 'e2e')
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
+const appDir = process.env.OQIM_APP_DIR || root
 const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
 const CDP = 9333
 const INSPECT = 9334
-const M = 'http://127.0.0.1:8101'
+let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function evalAt(wsUrl, expression) {
-  const ws = new WebSocket(wsUrl)
-  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
-  const res = await new Promise((resolve) => {
-    ws.onmessage = (m) => {
-      const d = JSON.parse(m.data)
-      if (d.id === 1) resolve(d)
-    }
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
-  })
-  ws.close()
-  if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? 'eval error')
-  return res.result?.result?.value
-}
+const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const targets = async (port) => (await fetch(`http://127.0.0.1:${port}/json`)).json()
 const mainEval = async (expr) => evalAt((await targets(INSPECT))[0].webSocketDebuggerUrl, expr)
 const chromeEval = async (expr) => evalAt((await targets(CDP)).find((t) => t.url.includes('page=chrome')).webSocketDebuggerUrl, expr)
@@ -64,8 +55,9 @@ async function waitFor(fn, ms = 12000) {
 const go = async (url) => { await chromeEval(`window.oqim.navigate(${JSON.stringify(url)})`); await sleep(500) }
 
 const servers = await startServers()
+M = servers.main
 const userData = mkdtempSync(join(tmpdir(), 'oqim-e2e-'))
-const app = spawn(electron, [root, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
+const app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
   env: { ...process.env, OQIM_E2E: '1' },
   stdio: 'ignore'
 })
@@ -178,7 +170,7 @@ try {
   console.log('\n' + results.join('\n'))
   console.log(failed ? `\n${failed} ta test yiqildi` : '\nhammasi o‘tdi')
   app.kill()
-  await servers.stop()
+  await stopWithin(servers.stop())
   await sleep(500)
   try { rmSync(userData, { recursive: true, force: true }) } catch { /* ignore */ }
   process.exit(failed ? 1 : 0)

@@ -13,7 +13,7 @@ import ts from 'typescript'
 import { patternBuffer, startServers } from './server.mjs'
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
-const M = 'http://127.0.0.1:8101'
+let M = ''
 const SIZE = 6_000_000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
@@ -35,6 +35,7 @@ before(async () => {
   DownloadQueue = req(join(outDir, 'main/download/queue.js')).DownloadQueue
   ErrorCode = req(join(outDir, 'shared/errors.js')).ErrorCode
   servers = await startServers()
+  M = servers.main
 })
 after(async () => {
   for (const q of queues) for (const t of q.list()) q.cancel(t.id)

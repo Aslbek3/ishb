@@ -11,6 +11,10 @@ import { binariesReady, binPaths, ensureBinaries, recheckEngine } from '../bin/m
 import { probeEngine, readEngineInfo } from '../bin/probe'
 import type { EngineInfo, EngineMode } from '../../shared/download'
 import { installWebRequest } from '../webRequest'
+import { cleanStaleCookiesSync, collectCookies } from '../ytdlp/cookies'
+import { YtdlpFlow } from '../ytdlp/flow'
+import { ytdlpSpawner, type PageEnv } from '../ytdlp/pageJob'
+import type { Bins } from '../download/types'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
@@ -163,6 +167,20 @@ export function createShell(): BaseWindow {
       __webContents: webContents,
       __ui: () => ({ modalShown, indicatorShown, modal: modal.getBounds(), indicator: indicator.getBounds(), win: win.getContentBounds() })
     })
+  // yt-dlp sahifa rejimi: cookie fayllari userData/tmp, to'liq chiqish userData/logs
+  const pageTmp = join(app.getPath('userData'), 'tmp')
+  cleanStaleCookiesSync(pageTmp)
+  const pageEnv = (bins: Bins): PageEnv => ({
+    spawn: ytdlpSpawner(bins.ytdlp),
+    getCookies: (url) => collectCookies(session.defaultSession, url),
+    tmpDir: pageTmp,
+    logDir: join(app.getPath('userData'), 'logs')
+  })
+  // ffmpeg ishlaydimi (video+audio birlashtirish mumkinmi)
+  const canMerge = (): boolean => {
+    const m = settings.get().engineMode ?? 'auto'
+    return m === 'js' ? false : m === 'ffmpeg' ? true : readEngineInfo()?.remuxEngine !== 'js'
+  }
   const queue = new DownloadQueue({
     file: join(app.getPath('userData'), 'downloads.json'),
     getSettings: () => {
@@ -171,7 +189,8 @@ export function createShell(): BaseWindow {
     },
     defaultDir,
     ensureBins: (cb) => ensureBinaries(cb, undefined, { engineMode: settings.get().engineMode }),
-    refreshContext: (task) => capture.refreshContext(task.tabId, task.url)
+    refreshContext: (task) => capture.refreshContext(task.tabId, task.url),
+    pageEnv
   })
   queue.load()
   app.on('before-quit', () => queue.saveNow())
@@ -256,7 +275,42 @@ export function createShell(): BaseWindow {
   ipcMain.on('ui:open-internal', (_e, page: unknown, id: unknown) => {
     if (INTERNAL.includes(page as InternalPage)) tabs.openInternal(page as InternalPage, typeof id === 'string' ? id : undefined)
   })
-  ipcMain.on('modal:close', hideModal)
+  const flow = new YtdlpFlow({
+    show: showModal,
+    hide: hideModal,
+    tabInfo: (id) => tabs.infoOf(id),
+    captured: (id) => capture.sniffer.list(id).slice(-5).map((e) => e.requestHeaders),
+    userAgent: () => buildChromeUserAgent(),
+    bins: () => ensureBinaries((e) => broadcast('download:binaries', e), undefined, { engineMode: settings.get().engineMode }),
+    env: pageEnv,
+    canMerge,
+    add: (req) => queue.add(req)
+  })
+  ipcMain.on('modal:close', () => {
+    hideModal()
+    flow.cancel()
+  })
+  capture.onYtdlp = (tabId) => {
+    if (!modalShown) flow.open(tabId)
+  }
+  ipcMain.on('ytdlp:open', (e) => {
+    // toolbar (chrome) yoki xato oynasidagi "Qayta urinish" (modal) dan
+    if (e.sender.id !== chrome.webContents.id && e.sender.id !== modal.webContents.id) return
+    const id = tabs.active?.id
+    if (id != null && !tabs.activeInternal) flow.open(id)
+  })
+  ipcMain.handle('ytdlp:start', (e, raw: unknown) => {
+    if (e.sender.id !== modal.webContents.id) return null
+    const task = flow.start(raw)
+    return task ? redact(task) : null
+  })
+  ipcMain.on('ytdlp:open-site', (e) => {
+    if (e.sender.id !== modal.webContents.id) return
+    const site = flow.siteUrl()
+    hideModal()
+    flow.cancel()
+    if (site) tabs.create(site)
+  })
   ipcMain.handle('modal:pending', () => pendingModal)
   capture.onOpen = (tabId, entries) => {
     if (modalShown) return
@@ -387,7 +441,6 @@ export function createShell(): BaseWindow {
 
   loadRenderer(chrome.webContents, 'chrome')
   layoutOverlays()
-  if (!settings.get().firstRunAck) showModal({ kind: 'firstrun' })
 
   layoutChrome()
   tabs.create('https://www.google.com')

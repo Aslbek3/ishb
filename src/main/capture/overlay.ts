@@ -20,6 +20,7 @@ const LABEL_KEYS = [
   'capture.noVariants',
   'capture.segments',
   'capture.innerPlayer',
+  'ytdlp.try',
   'unit.mb',
   'unit.mbps',
   'unit.kbps'
@@ -60,15 +61,23 @@ if(!o){
  +'.x{all:unset;cursor:pointer;padding:2px 8px;font-size:16px}.item{border-top:1px solid #e5e7eb;padding:8px 0}'
  +'.name{font-weight:600;word-break:break-all}.meta{color:#6b7280;font-size:12px;margin:2px 0 4px}'
  +'.row{padding:4px 8px;background:#f3f4f6;border-radius:6px;margin:3px 0;display:flex;justify-content:space-between;gap:8px}'
- +'.tag{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:6px}.sec{color:#6b7280;font-size:11px;margin-top:6px;text-transform:uppercase}';
+ +'.tag{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:6px}.sec{color:#6b7280;font-size:11px;margin-top:6px;text-transform:uppercase}'
+ +'.row2{display:flex;gap:6px;align-items:center}.fab.sug{background:#475569;font-size:12px;font-weight:500;padding:8px 13px}.fab.sug:hover{background:#334155}'
+ +'.xs{all:unset;cursor:pointer;color:#fff;background:#475569;border-radius:999px;width:24px;height:24px;text-align:center;line-height:24px;font-size:13px}.xs:hover{background:#334155}';
  root.appendChild(st);
  var wrap=document.createElement('div');wrap.className='wrap';root.appendChild(wrap);
  o={host:host,wrap:wrap,P:null,
   update:function(p){
    o.P=p;var L=p.labels;
-   if(!p.entries.length&&!p.inner){host.style.display='none';return}
+   if(!p.entries.length&&!p.inner&&(!p.suggest||o.dismissed)){host.style.display='none';return}
    host.style.display='';
    if(!host.isConnected)(document.documentElement||document).appendChild(host);
+   if(!p.entries.length&&!p.inner){wrap.textContent='';var row=document.createElement('div');row.className='row2';
+    var sb=document.createElement('button');sb.className='fab sug';sb.textContent=L['ytdlp.try'];
+    sb.addEventListener('click',function(ev){ev.stopPropagation();try{console.debug(p.signal+'{"ytdlp":1}')}catch(_){}});
+    var xb=document.createElement('button');xb.className='xs';xb.textContent='\u00d7';
+    xb.addEventListener('click',function(ev){ev.stopPropagation();o.dismissed=true;host.style.display='none'});
+    row.appendChild(sb);row.appendChild(xb);wrap.appendChild(row);return}
    if(!p.entries.length){wrap.textContent='';var hb=document.createElement('div');hb.className='fab hint';hb.textContent=L['capture.innerPlayer'];wrap.appendChild(hb);return}
    var compact=window.innerWidth<300||window.innerHeight<200;
    var all=p.entries.every(function(e){return e.drm});
@@ -93,19 +102,19 @@ export class Overlay {
   constructor(private readonly getLang: () => Lang) {}
 
   /** Tab uchun overlay'ni yangilaydi (50ms ichida jamlab). */
-  schedule(tabId: number, wc: WebContents, entries: () => CaptureEntry[]): void {
+  schedule(tabId: number, wc: WebContents, entries: () => CaptureEntry[], suggest: () => boolean = () => false): void {
     if (this.timers.has(tabId)) return
     this.timers.set(
       tabId,
       setTimeout(() => {
         this.timers.delete(tabId)
-        this.render(wc, entries())
+        this.render(wc, entries(), suggest())
       }, 50)
     )
   }
 
   /** Har frame o'z yozuvlarini ko'rsatadi; asosiy sahifada yozuv bo'lmasa-yu, ichki frame'da bo'lsa — belgi chiqadi. */
-  render(wc: WebContents, entries: CaptureEntry[]): void {
+  render(wc: WebContents, entries: CaptureEntry[], suggest = false): void {
     if (wc.isDestroyed()) return
     const lang = this.getLang()
     const labels: Record<string, string> = {}
@@ -117,12 +126,15 @@ export class Overlay {
       if (!/^https?:/i.test(frame.url)) continue
       const own = entries.filter((e) => keyOf(e) === frame.frameTreeNodeId)
       const inner = frame === wc.mainFrame && own.length === 0 && subHas
+      // yt-dlp taklifi: faqat asosiy frame'da, hech narsa ushlanmaganda
+      const sug = suggest && frame === wc.mainFrame && own.length === 0 && !inner
       const payload = JSON.stringify({
         labels,
         signal: OPEN_SIGNAL,
         entries: toOverlayEntries(own),
         inner,
-        onlyIfExists: own.length === 0 && !inner
+        suggest: sug,
+        onlyIfExists: own.length === 0 && !inner && !sug
       })
       // JSON ichidagi U+2028/2029 va '<' skriptni buzmasligi uchun
       const safe = payload.replace(new RegExp('[\\u2028\\u2029<]', 'g'), (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)

@@ -2,7 +2,7 @@ import tseslint from 'typescript-eslint'
 import reactHooks from 'eslint-plugin-react-hooks'
 
 export default tseslint.config(
-  { ignores: ['node_modules', 'out', 'dist', 'release'] },
+  { ignores: ['node_modules', 'out', 'dist', 'release', 'test/.run', 'test/.artifacts', '.test-build', '.test-build-ytdlp'] },
   ...tseslint.configs.recommended,
   {
     files: ['src/renderer/**/*.{ts,tsx}'],

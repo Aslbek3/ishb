@@ -156,6 +156,10 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
     ...(startBytes > 0 ? ['-c'] : []),
     '--no-playlist',
     '--no-warnings',
+    // Zaxira rejim ffmpeg'ni umuman chaqirmaydi: yt-dlp o'z yonidagi ffmpeg'ni topib, fixup/postprocess qilmasin
+    // (OS siyosati ffmpeg'ni ba'zan o'tkazib yuborsa, 'Postprocessing: Conversion failed' chiqardi). Mavjud bo'lmagan yo'l — "ffmpeg yo'q".
+    '--ffmpeg-location',
+    join(dirname(bins.ytdlp), '__oqim_no_ffmpeg__'),
     '--newline',
     '--no-colors',
     '--progress-template',

@@ -153,7 +153,24 @@ const uz = {
   'error.page.retry': 'Qayta urinish',
   'error.page.dns': 'Sayt manzili topilmadi. Manzilni tekshiring yoki internetni qayta ulang.',
   'error.page.timeout': 'Sayt javob bermadi. Birozdan so‘ng qayta urinib ko‘ring.',
-  'error.page.generic': 'Sahifani yuklashda xatolik yuz berdi.'
+  'error.page.generic': 'Sahifani yuklashda xatolik yuz berdi.',
+  'ytdlp.try': 'Sayt orqali urinish',
+  'toolbar.ytdlp': 'Sahifani yt-dlp orqali yuklash',
+  'ytdlp.title': 'Sayt orqali yuklash',
+  'ytdlp.loading': 'Formatlar olinmoqda…',
+  'ytdlp.bestMp4': 'Eng yaxshi mp4',
+  'ytdlp.bestMp4Hint': 'tavsiya etiladi',
+  'ytdlp.playlist': 'Butun pleylist',
+  'ytdlp.playlistInfo': 'Bu sahifa pleylistga tegishli',
+  'ytdlp.videoOnly': 'faqat video',
+  'ytdlp.audioOnly': 'faqat audio',
+  'ytdlp.needMerge': 'ffmpeg kerak',
+  'ytdlp.mergeOff': 'ffmpeg ishlamayapti: video va audio birlashtirilmaydi, faqat tayyor formatlar tanlanadi.',
+  'ytdlp.openSite': 'Saytni ochish',
+  'ytdlp.retry': 'Qayta urinish',
+  'ytdlp.close': 'Yopish',
+  'error.LOGIN_REQUIRED': 'Saytga kirib, keyin qayta urinib ko‘ring',
+  'error.YTDLP_FAIL': 'yt-dlp yuklay olmadi'
 } as const
 
 export type I18nKey = keyof typeof uz

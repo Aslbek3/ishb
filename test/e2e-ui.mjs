@@ -8,27 +8,21 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
+import { cdpEval, startWatchdog, stopWithin } from './helpers.mjs'
+
+startWatchdog(25 * 60_000, 'e2e-ui')
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
+const appDir = process.env.OQIM_APP_DIR || root
 const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
 const BIN = process.env.OQIM_TEST_BINDIR || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin'
 const CDP = 9336
 const INSPECT = 9337
-const M = 'http://127.0.0.1:8101'
+let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
 
-async function evalAt(wsUrl, expression) {
-  const ws = new WebSocket(wsUrl)
-  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
-  const res = await new Promise((resolve) => {
-    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) resolve(d) }
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
-  })
-  ws.close()
-  if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? 'eval error')
-  return res.result?.result?.value
-}
+const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const targets = async () => (await fetch(`http://127.0.0.1:${CDP}/json`)).json()
 const find = async (pred) => (await targets()).find((t) => t.type === 'page' && pred(t.url))
 const at = async (pred, expr) => {
@@ -63,13 +57,14 @@ const click = (sel) => `(() => { const e = document.querySelector(${JSON.stringi
 const text = 'document.body.innerText'
 
 const servers = await startServers()
+M = servers.main
 const userData = mkdtempSync(join(tmpdir(), 'oqim-ui-'))
 const out = join(userData, 'out')
 mkdirSync(out, { recursive: true })
 writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: out, fileTemplate: '{sarlavha}' }))
 let app
 const launch = () => {
-  app = spawn(electron, [root, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
+  app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
     env: { ...process.env, OQIM_BIN_DIR: BIN, OQIM_E2E: '1' },
     stdio: 'ignore'
   })
@@ -93,11 +88,9 @@ try {
   launch()
   await waitFor(async () => (await find(isPage('chrome'))) && (await targets()).length && (await mainEval('typeof __ui')) === 'function', 40000, 'ishga tushish')
 
-  await test('1. birinchi ochilish: eslatma chiqadi, tasdiqlanadi va qayta chiqmaydi', async () => {
-    await waitFor(async () => (await ui()).modalShown && (await modal(text)).includes('Faqat yuklashga ruxsat berilgan'), 20000, 'eslatma')
-    assert.ok(await modal(click('[data-testid=firstrun-ok]')))
-    await waitFor(async () => !(await ui()).modalShown, 10000, 'yopilish')
-    assert.equal((await chrome('window.oqim.getSettings()')).firstRunAck, true)
+  await test('1. birinchi ochilishda eslatma o‘zi chiqmaydi', async () => {
+    await new Promise((r) => setTimeout(r, 1500))
+    assert.equal((await ui()).modalShown, false)
   })
 
   await test('2. overlay tugmasi → sifat oynasi (ro‘yxat, Yuklash, Bekor); Bekor yopadi', async () => {
@@ -258,7 +251,6 @@ try {
   await test('12. qayta ochilganda eslatma ko‘rsatilmaydi', async () => {
     await sleep(2500)
     assert.equal((await ui()).modalShown, false)
-    assert.equal((await chrome('window.oqim.getSettings()')).firstRunAck, true)
   })
 
   await test('13. "Eslatmani qayta ko‘rsatish" sozlamalardan ochadi', async () => {
@@ -291,7 +283,7 @@ try {
   console.log('\n' + results.join('\n'))
   console.log(failed ? `\n${failed} ta test yiqildi` : '\nhammasi o‘tdi')
   try { app.kill() } catch { /* ignore */ }
-  await servers.stop()
+  await stopWithin(servers.stop())
   await sleep(800)
   try { rmSync(userData, { recursive: true, force: true }) } catch { /* ignore */ }
   process.exit(failed ? 1 : 0)
