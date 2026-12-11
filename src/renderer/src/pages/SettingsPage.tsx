@@ -10,6 +10,7 @@ export default function SettingsPage(): React.JSX.Element {
   const { tr } = useTr()
   const [s, setS] = useState<SettingsView | null>(null)
   const [tpl, setTpl] = useState('')
+  const [adblock, setAdblock] = useState(true)
   const [saved, setSaved] = useState(false)
   const [mode, setMode] = useState<EngineMode>('auto')
   const [bins, setBins] = useState<BinInfo | null>(null)
@@ -24,6 +25,7 @@ export default function SettingsPage(): React.JSX.Element {
   useEffect(() => {
     void window.oqim.getSettings().then(apply)
     void window.oqim.getEngineMode().then(setMode)
+    void window.oqim.getAdblock().then(setAdblock)
     loadBins()
     const offs = [
       window.oqim.onEngine((e) => setEngine(e)),
@@ -91,6 +93,23 @@ export default function SettingsPage(): React.JSX.Element {
           {saved && <span className="dl-status done">{tr('settings.saved')}</span>}
         </div>
         <p className="hint">{tr('settings.templateHint')}</p>
+      </section>
+
+      <section>
+        <h2>{tr('settings.adblock')}</h2>
+        <label className="chk">
+          <input
+            type="checkbox"
+            data-testid="adblock-toggle"
+            checked={adblock}
+            onChange={(e) => {
+              setAdblock(e.target.checked)
+              void window.oqim.setAdblock(e.target.checked)
+            }}
+          />
+          {tr('settings.adblock')}
+        </label>
+        <p className="hint">{tr('settings.adblockHint')}</p>
       </section>
 
       <section>

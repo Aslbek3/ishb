@@ -12,6 +12,8 @@ export interface Settings {
   engineMode: EngineMode
   /** Birinchi ochilish eslatmasi ko'rsatilib, tasdiqlangan */
   firstRunAck: boolean
+  /** Reklama va tracker bloklash (standart: yoqilgan) */
+  adblock?: boolean
 }
 
 export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}', engineMode: 'auto', firstRunAck: false }
@@ -135,6 +137,8 @@ export interface OqimApi {
   engineRecheck(): Promise<EngineInfo | null>
   setEngineMode(mode: EngineMode): Promise<EngineMode>
   getEngineMode(): Promise<EngineMode>
+  getAdblock(): Promise<boolean>
+  setAdblock(on: boolean): Promise<boolean>
   onEngine(cb: (e: EngineInfo | null) => void): () => void
   downloadAdd(req: DownloadAddRequest): Promise<DownloadTask>
   downloadList(): Promise<DownloadTask[]>

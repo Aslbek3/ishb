@@ -6,9 +6,9 @@ import type { NetSniffer } from './capture/netSniffer'
  * Electron har hodisaga bitta listener ruxsat beradi, shuning uchun reklama filtri
  * va tarmoq ushlagich shu yerda birlashtirilgan.
  */
-export function installWebRequest(ses: Session, sniffer: NetSniffer): void {
+export function installWebRequest(ses: Session, sniffer: NetSniffer, adblockOn: () => boolean = () => true): void {
   ses.webRequest.onBeforeRequest((d, cb) => {
-    if (isBlocked(d.url, d.resourceType)) return cb({ cancel: true })
+    if (adblockOn() && isBlocked(d.url, d.resourceType)) return cb({ cancel: true })
     sniffer.onBeforeRequest(d)
     cb({})
   })

@@ -7,6 +7,7 @@
 - **Zaxira dvigatel:** ffmpeg bloklansa yt-dlp native + mux.js; probe, banner, `engineMode` sozlamasi.
 - **yt-dlp sayt orqali urinish:** `-F` formatlar, pleylist, cookie (faqat shu sayt, vaqtinchalik fayl), xato xaritasi.
 - **Ichki pleyer va fayl ko'rish:** Yuklashlar sahifasida "Ko'rish / Papka / Tashqi", katta pleyer.
+- **Reklama bloklash:** kengaytirilgan domen ro'yxati, sahifadagi reklama bloklarini yashirish (CSS), ruxsatlar (bildirishnoma, geolokatsiya va h.k.) sukut bo'yicha rad etiladi, Sozlamalarda yoqish/o'chirish.
 - **Tarjima:** sahifaning o'zida (Google Translate xizmati), UZ/RU/EN + "Asl" qaytarish. example.com da haqiqiy oynada tekshirildi.
 - **Sayt tarixi:** alohida (qidiruv, kunlar bo'yicha, o'chirish, tozalash) + yuklamalar tarixi.
 - **UI kattalashtirildi:** chrome, sifat oynasi (640px), sozlamalar kartalari, sahifalar markazda.

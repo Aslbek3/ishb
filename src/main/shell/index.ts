@@ -12,6 +12,7 @@ import { binariesReady, binPaths, ensureBinaries, recheckEngine } from '../bin/m
 import { probeEngine, readEngineInfo } from '../bin/probe'
 import type { EngineInfo, EngineMode } from '../../shared/download'
 import { installWebRequest } from '../webRequest'
+import { COSMETIC_CSS } from '../adblock/cosmetic'
 import { cleanStaleCookiesSync, collectCookies } from '../ytdlp/cookies'
 import { YtdlpFlow } from '../ytdlp/flow'
 import { ytdlpSpawner, type PageEnv } from '../ytdlp/pageJob'
@@ -170,7 +171,17 @@ export function createShell(): BaseWindow {
   }
 
   const capture = new CaptureService(session.defaultSession, () => settings.get().lang)
-  installWebRequest(session.defaultSession, capture.sniffer)
+  const adblockOn = (): boolean => settings.get().adblock !== false
+  installWebRequest(session.defaultSession, capture.sniffer, adblockOn)
+  // Ruxsatlar sukut bo'yicha rad etiladi (bildirishnoma, geolokatsiya, kamera va h.k.); faqat zararsizlari ruxsat
+  const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock'])
+  session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(SAFE_PERMS.has(perm)))
+  session.defaultSession.setPermissionCheckHandler((_wc, perm) => SAFE_PERMS.has(perm))
+  ipcMain.handle('adblock:get', () => adblockOn())
+  ipcMain.handle('adblock:set', (_e, on: unknown) => {
+    settings.set({ ...settings.get(), adblock: on !== false })
+    return adblockOn()
+  })
   // Faqat e2e testlar uchun (test/e2e.mjs): ushlagich holatini main-process'dan o'qish.
   if (process.env['OQIM_E2E']) Object.assign(globalThis, {
       __capture: capture,
@@ -212,6 +223,7 @@ export function createShell(): BaseWindow {
     onSwitched: () => raise(),
     onVisit: (url, title) => browse.record(url, title),
     onTitle: (url, title) => browse.updateTitle(url, title),
+    cosmeticCss: () => (adblockOn() ? COSMETIC_CSS : null),
     loadInternal: (wc, page, id) => loadRenderer(wc, page, id ? { id } : {})
   })
   win.contentView.addChildView(chrome)

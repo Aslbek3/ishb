@@ -59,6 +59,8 @@ const uz = {
   'error.RESUMED_FROM_SCRATCH': 'Davom ettirib bo‘lmadi, qaytadan boshlandi',
   'engine.recheck': 'Qayta tekshirish',
   'engine.rechecking': 'Tekshirilmoqda…',
+  'settings.adblock': 'Reklama va trekerlarni bloklash',
+  'settings.adblockHint': 'Sayt reklamalari, pop-up va kuzatuvchi skriptlar bloklanadi. Sahifa buzilsa, o‘chirib qo‘ying.',
   'engine.mode': 'ffmpeg rejimi',
   'engine.mode.auto': 'Avto',
   'engine.mode.js': 'Zaxira (ffmpeg‘siz)',

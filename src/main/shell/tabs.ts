@@ -42,6 +42,8 @@ export class TabManager {
       onVisit?(url: string, title: string): void
       /** Sahifa sarlavhasi yangilandi */
       onTitle?(url: string, title: string): void
+      /** Reklama bloklarini yashiruvchi CSS (o'chirilgan bo'lsa null) */
+      cosmeticCss?(): string | null
       /** Ichki sahifani renderer bundle'idan yuklaydi */
       loadInternal(wc: WebContents, page: InternalPage, id?: string): void
     }
@@ -218,6 +220,10 @@ export class TabManager {
       if (d.isMainFrame && !d.isSameDocument && !d.url.startsWith('data:')) {
         tab.failedUrl = null
       }
+    })
+    wc.on('dom-ready', () => {
+      const css = this.hooks.cosmeticCss?.()
+      if (css && !tab.internal) void wc.insertCSS(css).catch(() => {})
     })
     wc.on('did-navigate', (_e, url) => {
       this.hooks.onVisit?.(url, '')
