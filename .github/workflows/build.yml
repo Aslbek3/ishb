@@ -69,7 +69,7 @@ jobs:
           retention-days: 14
 
       - name: o'rnatuvchi (NSIS x64)
-        run: npx electron-builder --win nsis --x64
+        run: npx electron-builder --win nsis --x64 --publish never
 
       - uses: actions/upload-artifact@v4
         with:
