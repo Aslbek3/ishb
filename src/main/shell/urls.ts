@@ -9,18 +9,10 @@ export function resolveInput(raw: string): string {
   return `https://www.google.com/search?q=${encodeURIComponent(text)}`
 }
 
-/** translate.goog manzili: example.com -> example-com.translate.goog */
-export function translateUrl(pageUrl: string, lang: string): string {
-  const q = `_x_tr_sl=auto&_x_tr_tl=${lang}&_x_tr_hl=${lang}`
-  try {
-    const u = new URL(pageUrl)
-    if (u.protocol === 'http:' || u.protocol === 'https:') {
-      const host = u.hostname.replace(/-/g, '--').replace(/\./g, '-')
-      const sep = u.search ? '&' : '?'
-      return `https://${host}.translate.goog${u.pathname}${u.search}${sep}${q}${u.hash}`
-    }
-  } catch {
-    /* pastdagi umumiy shaklga tushadi */
-  }
-  return `https://translate.goog/?${q}&u=${encodeURIComponent(pageUrl)}`
+/** Bosh sahifa (yangi tab, Home tugmasi) */
+export const HOME_URL = 'https://www.google.com'
+
+/** Yangi tab boshlang'ich manzili. Testlarda (OQIM_TEST=1) oflayn va aniq bo'lishi uchun about:blank. */
+export function newTabUrl(): string {
+  return process.env['OQIM_TEST'] === '1' ? 'about:blank' : HOME_URL
 }

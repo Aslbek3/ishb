@@ -8,6 +8,7 @@ import PlayerPage from './pages/PlayerPage'
 import ModalPage from './pages/ModalPage'
 import IndicatorPage from './pages/IndicatorPage'
 import './styles.css'
+import './pages-extra.css'
 
 const page = new URLSearchParams(location.search).get('page') ?? 'chrome'
 document.documentElement.dataset.page = page

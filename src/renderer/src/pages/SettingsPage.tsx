@@ -96,7 +96,7 @@ export default function SettingsPage(): React.JSX.Element {
       <section>
         <h2>{tr('engine.mode')}</h2>
         <select
-          className="field short"
+          className="select short"
           value={mode}
           aria-label={tr('engine.mode')}
           onChange={(e) => {

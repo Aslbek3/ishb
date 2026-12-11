@@ -21,6 +21,8 @@ import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { JsonStore } from '../store'
 import { TabManager } from './tabs'
+import { BrowseHistory } from './browseHistory'
+import { HOME_URL } from './urls'
 import { buildChromeUserAgent } from '../ua'
 import {
   BOOKMARKS_HEIGHT,
@@ -42,6 +44,8 @@ export function createShell(): BaseWindow {
   const settings = new JsonStore<Settings>('settings', DEFAULT_SETTINGS)
   const bookmarks = new JsonStore<Bookmark[]>('bookmarks', [])
   const history = new JsonStore<HistoryItem[]>('history', [])
+  const browse = new BrowseHistory()
+  app.on('before-quit', () => browse.flush())
 
   const win = new BaseWindow({ width: 1280, height: 820, show: false, autoHideMenuBar: true, icon: iconPath })
 
@@ -206,6 +210,8 @@ export function createShell(): BaseWindow {
     onCreated: (id, wc) => capture.attach(id, wc),
     onClosed: (id) => capture.detach(id),
     onSwitched: () => raise(),
+    onVisit: (url, title) => browse.record(url, title),
+    onTitle: (url, title) => browse.updateTitle(url, title),
     loadInternal: (wc, page, id) => loadRenderer(wc, page, id ? { id } : {})
   })
   win.contentView.addChildView(chrome)
@@ -228,8 +234,14 @@ export function createShell(): BaseWindow {
   ipcMain.on('tab:new', () => tabs.create())
   ipcMain.on('tab:close', (_e, id: number) => tabs.close(id))
   ipcMain.on('tab:switch', (_e, id: number) => tabs.switchTo(id))
+  ipcMain.on('nav:home', () => tabs.home())
+  ipcMain.handle('browse:get', () => browse.get())
+  ipcMain.handle('browse:remove', (_e, id: unknown) => {
+    if (typeof id === 'string') browse.remove(id)
+  })
+  ipcMain.handle('browse:clear', () => browse.clear())
   ipcMain.on('tab:translate', (_e, lang: TranslateLang) => {
-    if (['uz', 'ru', 'en'].includes(lang)) tabs.translateActive(lang)
+    if (['uz', 'ru', 'en', 'orig'].includes(lang)) void tabs.translateActive(lang)
   })
   ipcMain.on('bookmark:toggle', () => {
     const tab = tabs.active
@@ -452,7 +464,7 @@ export function createShell(): BaseWindow {
   if (!settings.get().firstRunAck && process.env['OQIM_TEST'] !== '1') showModal({ kind: 'firstrun' })
 
   layoutChrome()
-  tabs.create('https://www.google.com')
+  tabs.create(HOME_URL)
   win.show()
   return win
 }

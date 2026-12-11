@@ -132,6 +132,15 @@ export default function App(): React.JSX.Element {
         >
           ⟳
         </button>
+        <button
+          className="icon-btn"
+          data-testid="nav-home"
+          aria-label={tr('nav.home')}
+          title={tr('nav.home')}
+          onClick={() => window.oqim.goHome()}
+        >
+          ⌂
+        </button>
         <input
           ref={inputRef}
           className="address"
@@ -163,17 +172,28 @@ export default function App(): React.JSX.Element {
         >
           {starred ? '★' : '☆'}
         </button>
-        {TR_LANGS.map((l) => (
+        <div className="tr-group" role="group" aria-label={tr('nav.translate')}>
+          {TR_LANGS.map((l) => (
+            <button
+              key={l}
+              className="tr-btn"
+              aria-label={tr(`nav.translate.${l}` as I18nKey)}
+              title={`${tr('nav.translate')}: ${tr(`translate.${l}` as I18nKey)}`}
+              onClick={() => window.oqim.translate(l)}
+            >
+              {tr(`translate.${l}` as I18nKey)}
+            </button>
+          ))}
           <button
-            key={l}
             className="tr-btn"
-            aria-label={tr(`nav.translate.${l}` as I18nKey)}
-            title={`${tr('nav.translate')}: ${tr(`translate.${l}` as I18nKey)}`}
-            onClick={() => window.oqim.translate(l)}
+            data-testid="translate-orig"
+            aria-label={tr('nav.translate.orig')}
+            title={tr('nav.translate.orig')}
+            onClick={() => window.oqim.translate('orig')}
           >
-            {tr(`translate.${l}` as I18nKey)}
+            {tr('translate.orig')}
           </button>
-        ))}
+        </div>
         <button
           className="icon-btn"
           data-testid="ytdlp-btn"

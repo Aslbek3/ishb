@@ -14,7 +14,7 @@
     "lint": "eslint .",
     "build": "npm run typecheck && electron-vite build",
     "build:win": "npm run build && electron-builder --win --x64",
-    "test": "node --test --test-concurrency=1 test/unit/*.test.mjs test/download.test.mjs test/remux.test.mjs test/engine.test.mjs test/fallback.test.mjs test/ytdlp.test.mjs",
+    "test": "node --test --test-concurrency=1 test/unit/*.test.mjs test/download.test.mjs test/remux.test.mjs test/engine.test.mjs test/fallback.test.mjs test/ytdlp.test.mjs test/translate.test.mjs",
     "test:repeat": "node test/repeat-runner.mjs",
     "test:e2e": "npm run build && node test/e2e.mjs && node test/e2e-fallback.mjs && node test/e2e-ui.mjs && node test/e2e-ytdlp.mjs && node test/e2e-probe.mjs"
   },

@@ -7,7 +7,7 @@ files:
   - '!src/*'
   - '!assets/*'
   - '!electron.vite.config.ts'
-  - '!{eslint.config.mjs,.gitignore,CLAUDE.md,README.md}'
+  - '!{eslint.config.mjs,.gitignore,CLAUDE.md,README.md,MALUMOT.md,ish.md}'
   - '!{tsconfig.json,tsconfig.node.json,tsconfig.web.json}'
 win:
   target:

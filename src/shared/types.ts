@@ -58,7 +58,16 @@ import type {
   EngineMode
 } from './download'
 
-export type TranslateLang = 'uz' | 'ru' | 'en'
+/** 'orig' — asl holatini tiklash */
+export type TranslateLang = 'uz' | 'ru' | 'en' | 'orig'
+
+/** Ko'rish tarixi yozuvi (yuklash tarixidan alohida) */
+export interface BrowseEntry {
+  id: string
+  url: string
+  title: string
+  visitedAt: number
+}
 
 /** Preload orqali toolbar renderer'iga ochiladigan API shartnomasi. */
 export type InternalPage = 'downloads' | 'history' | 'settings' | 'player'
@@ -92,6 +101,11 @@ export interface OqimApi {
   closeTab(id: number): void
   switchTab(id: number): void
   translate(lang: TranslateLang): void
+  /** Faol tabni bosh sahifaga (Google) olib boradi */
+  goHome(): void
+  browseHistoryGet(): Promise<BrowseEntry[]>
+  browseHistoryRemove(id: string): Promise<void>
+  browseHistoryClear(): Promise<void>
   toggleBookmark(): void
   removeBookmark(id: string): void
   openBookmark(url: string): void
@@ -131,6 +145,6 @@ export interface OqimApi {
   onBinaries(cb: (e: BinaryProgressEvent) => void): () => void
 }
 
-export const TABS_HEIGHT = 36
-export const TOOLBAR_HEIGHT = 44
-export const BOOKMARKS_HEIGHT = 32
+export const TABS_HEIGHT = 40
+export const TOOLBAR_HEIGHT = 52
+export const BOOKMARKS_HEIGHT = 36

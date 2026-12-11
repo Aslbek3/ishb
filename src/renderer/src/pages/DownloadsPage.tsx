@@ -11,7 +11,11 @@ function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) =>
     <div className="dl-row" data-testid="dl-row" data-status={d.status}>
       <div className="dl-main">
         <div className="dl-top">
-          <span className="dl-title" title={d.outputPath || d.title}>
+          <span
+            className={'dl-title' + (d.status === 'done' ? ' link' : '')}
+            title={d.outputPath || d.title}
+            onClick={d.status === 'done' ? () => window.oqim.openInternal('player', d.id) : undefined}
+          >
             {fileName(d)}
           </span>
           <span className="dl-site">{siteOf(d)}</span>
@@ -42,6 +46,19 @@ function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) =>
         </div>
       </div>
       <div className="dl-actions">
+        {d.status === 'done' && (
+          <>
+            <button className="dl-btn" data-act="watch" onClick={() => window.oqim.openInternal('player', d.id)}>
+              {tr('pages.watch')}
+            </button>
+            <button className="dl-btn" data-act="folder" onClick={() => void window.oqim.openFolder(d.id)}>
+              {tr('pages.folder')}
+            </button>
+            <button className="dl-btn" data-act="external" onClick={() => void window.oqim.openExternal(d.id)}>
+              {tr('pages.external')}
+            </button>
+          </>
+        )}
         {running && (
           <button className="dl-btn" data-act="pause" onClick={() => void window.oqim.downloadPause(d.id)}>
             {tr('download.pause')}
@@ -69,7 +86,7 @@ export default function DownloadsPage(): React.JSX.Element {
   const live = sorted.filter((d) => !isFinished(d.status))
   const fin = sorted.filter((d) => isFinished(d.status))
   return (
-    <div className="page">
+    <div className="page wide">
       <div className="page-head">
         <h1>{tr('downloads.title')}</h1>
         <button className="dl-btn" onClick={() => window.oqim.openInternal('history')}>

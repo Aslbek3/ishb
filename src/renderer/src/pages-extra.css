@@ -1,0 +1,31 @@
+/* Downloads / History / Player: roomy layout */
+.page.wide { max-width: 1100px; width: 100%; margin: 0 auto; padding: 28px 32px; gap: 12px; box-sizing: border-box; }
+.page.wide h1 { font-size: 24px; }
+.page.wide .dl-row { padding: 16px 20px; gap: 16px; font-size: 15px; }
+.page.wide .dl-title { font-size: 16px; font-weight: 600; }
+.page.wide .dl-meta { font-size: 13px; margin-top: 6px; }
+.page.wide .dl-btn { padding: 8px 16px; font-size: 14px; }
+.dl-title.link { cursor: pointer; }
+.dl-title.link:hover { text-decoration: underline; }
+
+.seg { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: rgba(128, 128, 128, 0.15); align-self: flex-start; }
+.seg button { border: 0; background: transparent; padding: 7px 18px; border-radius: 8px; font-size: 14px; cursor: pointer; color: inherit; }
+.seg button.on { background: #fff; color: #111; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2); }
+
+.hist-search { flex: 1; min-width: 0; padding: 9px 14px; font-size: 14px; border-radius: 8px; border: 1px solid rgba(128, 128, 128, 0.4); background: transparent; color: inherit; }
+.hist-bar { display: flex; gap: 8px; align-items: center; }
+.day-h { margin: 14px 0 2px; font-size: 13px; opacity: 0.7; font-weight: 600; }
+.site-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-radius: 8px; cursor: pointer; }
+.site-row:hover { background: rgba(128, 128, 128, 0.12); }
+.site-time { font-size: 12px; opacity: 0.6; width: 48px; flex: none; }
+.site-main { flex: 1; min-width: 0; }
+.site-title { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-url { font-size: 12px; opacity: 0.6; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.site-x { border: 0; background: transparent; color: inherit; font-size: 18px; cursor: pointer; opacity: 0.5; padding: 2px 8px; border-radius: 6px; }
+.site-x:hover { opacity: 1; background: rgba(128, 128, 128, 0.2); }
+
+.page.player { padding: 16px 24px; gap: 12px; height: 100%; box-sizing: border-box; overflow: hidden; }
+.page.player .video { flex: 1; min-height: 0; width: 100%; background: #000; border-radius: 10px; object-fit: contain; }
+.player-info { display: flex; gap: 16px; font-size: 13px; opacity: 0.75; flex-wrap: wrap; }
+.player-cant { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; text-align: center; font-size: 17px; }
+.player-cant .dl-btn.big { padding: 14px 32px; font-size: 17px; font-weight: 600; }

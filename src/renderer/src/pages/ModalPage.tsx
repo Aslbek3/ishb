@@ -45,7 +45,7 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
         {offer.title}
       </div>
       {offer.entries.length > 1 && (
-        <select className="field" value={entry.id} onChange={(e) => setEntryId(e.target.value)} aria-label={tr('quality.entry')}>
+        <select className="select full" value={entry.id} onChange={(e) => setEntryId(e.target.value)} aria-label={tr('quality.entry')}>
           {offer.entries.map((e, i) => (
             <option key={e.id} value={e.id}>
               {tr('quality.entry')} {i + 1}: {e.kind.toUpperCase()} · {e.host}
@@ -81,7 +81,7 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
           ) : (
             <label>
               {tr('quality.audioLine')}:{' '}
-              <select value={aud} onChange={(e) => setAud(Number(e.target.value))}>
+              <select className="select" value={aud} onChange={(e) => setAud(Number(e.target.value))}>
                 {entry.audios.map((a) => (
                   <option key={a.idx} value={a.idx}>
                     {[a.lang, codecShort(a.codecs)].filter(Boolean).join(' · ') || `#${a.idx + 1}`}

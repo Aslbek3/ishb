@@ -1,7 +1,8 @@
 import { BaseWindow, WebContentsView, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { buildChromeUserAgent } from '../ua'
-import { resolveInput, translateUrl } from './urls'
+import { HOME_URL, newTabUrl, resolveInput } from './urls'
+import { translatePage } from './translate'
 import { errorPageUrl } from './errorPage'
 import { t, type Lang } from '../../shared/i18n'
 import type { InternalPage, TabInfo } from '../../shared/types'
@@ -37,6 +38,10 @@ export class TabManager {
       onClosed(id: number): void
       /** Tab almashganda (ustida turuvchi ko'rinishlarni qayta tepaga chiqarish uchun) */
       onSwitched?(): void
+      /** Asosiy freym navigatsiyasi tugadi (ko'rish tarixi uchun) */
+      onVisit?(url: string, title: string): void
+      /** Sahifa sarlavhasi yangilandi */
+      onTitle?(url: string, title: string): void
       /** Ichki sahifani renderer bundle'idan yuklaydi */
       loadInternal(wc: WebContents, page: InternalPage, id?: string): void
     }
@@ -164,7 +169,9 @@ export class TabManager {
     this.tabs.push(tab)
     this.wire(tab)
     this.hooks.onCreated(tab.id, view.webContents)
-    if (url) void view.webContents.loadURL(resolveInput(url))
+    // url berilmasa — foydalanuvchi yangi tabi: bosh sahifa (testlarda about:blank)
+    const target = url ?? newTabUrl()
+    if (target !== 'about:blank') void view.webContents.loadURL(resolveInput(target))
     if (activate) this.switchTo(tab.id)
     else this.onChange()
     return tab
@@ -192,6 +199,7 @@ export class TabManager {
 
     wc.on('page-title-updated', (_e, title) => {
       tab.title = title
+      this.hooks.onTitle?.(wc.getURL(), title)
       this.onChange()
     })
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -211,8 +219,14 @@ export class TabManager {
         tab.failedUrl = null
       }
     })
-    wc.on('did-navigate', () => this.onChange())
-    wc.on('did-navigate-in-page', () => this.onChange())
+    wc.on('did-navigate', (_e, url) => {
+      this.hooks.onVisit?.(url, '')
+      this.onChange()
+    })
+    wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
+      if (isMainFrame) this.hooks.onVisit?.(url, wc.getTitle())
+      this.onChange()
+    })
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
       if (!isMainFrame || code === -3 /* ERR_ABORTED */) return
       tab.failedUrl = url
@@ -278,10 +292,14 @@ export class TabManager {
     else tab.view.webContents.reload()
   }
 
-  translateActive(lang: string): void {
+  /** Faol tabni joyida tarjima qiladi ('orig' — asl holat). Xatoda false. */
+  async translateActive(lang: string): Promise<boolean> {
     const tab = this.active
-    if (!tab || tab.internal) return
-    const url = this.displayUrl(tab)
-    if (url) this.create(translateUrl(url, lang), true)
+    if (!tab || tab.internal || tab.failedUrl) return false
+    return translatePage(tab.view.webContents, lang === 'orig' ? 'off' : lang)
+  }
+
+  home(): void {
+    this.go(HOME_URL)
   }
 }
