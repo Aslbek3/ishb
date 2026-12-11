@@ -120,6 +120,24 @@ export function parseHlsMaster(
   return { variants: sortVariants(dedupe(variants)), childUrls: [...new Set(childUrls)] }
 }
 
+/** HLS media playlist davomiyligi: #EXTINF yig'indisi (soniya); topilmasa null. */
+export function hlsDuration(text: string): number | null {
+  let sum = 0
+  for (const l of lines(text)) {
+    const m = /^#EXTINF:\s*([\d.]+)/i.exec(l)
+    if (m) sum += Number(m[1]) || 0
+  }
+  return sum > 0 ? sum : null
+}
+
+/** MPD mediaPresentationDuration (ISO-8601, masalan PT1H2M3.5S) soniyalarda; topilmasa null. */
+export function mpdDuration(text: string): number | null {
+  const m = /mediaPresentationDuration\s*=\s*["']P(?:(\d+)D)?T?(?:(\d+)H)?(?:(\d+)M)?(?:([\d.]+)S)?["']/i.exec(text)
+  if (!m) return null
+  const sec = Number(m[1] ?? 0) * 86400 + Number(m[2] ?? 0) * 3600 + Number(m[3] ?? 0) * 60 + Number(m[4] ?? 0)
+  return sec > 0 ? sec : null
+}
+
 export function parseHlsSegments(text: string, baseUrl: string): string[] {
   const out: string[] = []
   try {

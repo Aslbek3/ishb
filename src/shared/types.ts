@@ -1,4 +1,5 @@
 import type { Lang } from './i18n'
+import type { QualityOffer, QualityStart } from './capture'
 import type { ErrorCode } from './errors'
 
 export interface Settings {
@@ -6,9 +7,13 @@ export interface Settings {
   downloadDir: string | null
   /** Fayl nomi shabloni: {sayt} {sarlavha} {sana} */
   fileTemplate: string
+  /** auto — probe natijasiga qarab; js — ffmpeg umuman chaqirilmaydi; ffmpeg — majburan ffmpeg */
+  engineMode: EngineMode
+  /** Birinchi ochilish eslatmasi ko'rsatilib, tasdiqlangan */
+  firstRunAck: boolean
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}' }
+export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}', engineMode: 'auto', firstRunAck: false }
 
 export interface HistoryItem {
   id: string
@@ -48,12 +53,30 @@ import type {
   DownloadAddRequest,
   DownloadProgressEvent,
   DownloadTask,
-  EngineInfo
+  EngineInfo,
+  EngineMode
 } from './download'
 
 export type TranslateLang = 'uz' | 'ru' | 'en'
 
 /** Preload orqali toolbar renderer'iga ochiladigan API shartnomasi. */
+export type InternalPage = 'downloads' | 'history' | 'settings' | 'player'
+
+/** Modal ko'rinish (sifat oynasi / birinchi ochilish) uchun xabar. */
+export type ModalMessage = { kind: 'quality'; offer: QualityOffer } | { kind: 'firstrun' }
+
+export interface SettingsView extends Settings {
+  /** Haqiqatda ishlatiladigan yuklash papkasi */
+  effectiveDir: string
+  /** Papka mavjud bo'lmagani uchun standartga qaytilgan bo'lsa — eski yo'l */
+  dirWarning: string | null
+}
+
+export interface BinInfo {
+  ytdlp: { present: boolean; version: string | null }
+  engine: EngineInfo | null
+}
+
 export interface OqimApi {
   getState(): Promise<ShellState>
   onState(cb: (s: ShellState) => void): () => void
@@ -69,8 +92,26 @@ export interface OqimApi {
   removeBookmark(id: string): void
   openBookmark(url: string): void
   setBookmarksBar(open: boolean): void
-  setDownloadsBar(open: boolean): void
+  openInternal(page: InternalPage, id?: string): void
+  onModal(cb: (m: ModalMessage) => void): () => void
+  modalPending(): Promise<ModalMessage | null>
+  onSettingsWarning(cb: (oldDir: string) => void): () => void
+  modalClose(): void
+  qualityStart(req: QualityStart): Promise<DownloadTask | null>
+  getSettings(): Promise<SettingsView>
+  saveSettings(patch: Partial<Pick<Settings, 'fileTemplate'>>): Promise<SettingsView>
+  chooseDownloadDir(): Promise<SettingsView>
+  resetDownloadDir(): Promise<SettingsView>
+  showFirstRun(): void
+  ackFirstRun(): void
+  binInfo(): Promise<BinInfo>
+  historyGet(): Promise<HistoryItem[]>
+  openFolder(id: string): Promise<boolean>
+  openExternal(id: string): Promise<boolean>
   engineInfo(): Promise<EngineInfo | null>
+  engineRecheck(): Promise<EngineInfo | null>
+  setEngineMode(mode: EngineMode): Promise<EngineMode>
+  getEngineMode(): Promise<EngineMode>
   onEngine(cb: (e: EngineInfo | null) => void): () => void
   downloadAdd(req: DownloadAddRequest): Promise<DownloadTask>
   downloadList(): Promise<DownloadTask[]>
@@ -84,4 +125,3 @@ export interface OqimApi {
 export const TABS_HEIGHT = 36
 export const TOOLBAR_HEIGHT = 44
 export const BOOKMARKS_HEIGHT = 32
-export const DOWNLOADS_HEIGHT = 150

@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, type I18nKey, type Lang } from '@shared/i18n'
 import type { ShellState, TranslateLang } from '@shared/types'
-import type { BinaryProgressEvent, DownloadProgressEvent, DownloadTask, EngineInfo } from '@shared/download'
-import Downloads, { isActiveStatus } from './Downloads'
+import type { DownloadProgressEvent, DownloadTask } from '@shared/download'
+import { isLive } from './lib'
 
 const TR_LANGS: TranslateLang[] = ['uz', 'ru', 'en']
 
@@ -12,16 +12,12 @@ export default function App(): React.JSX.Element {
   const [text, setText] = useState('')
   const [focused, setFocused] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
-  const [dlOpen, setDlOpen] = useState(false)
   const [tasks, setTasks] = useState<DownloadTask[]>([])
-  const [engine, setEngine] = useState<EngineInfo | null>(null)
-  const [binary, setBinary] = useState<BinaryProgressEvent | null>(null)
 
   useEffect(() => {
     let alive = true
     const api = window.oqim
     void api.downloadList().then((l) => alive && setTasks(l))
-    void api.engineInfo().then((e) => alive && setEngine(e))
     const merge = (e: DownloadProgressEvent): void =>
       setTasks((prev) => {
         const i = prev.findIndex((x) => x.id === e.id)
@@ -33,13 +29,7 @@ export default function App(): React.JSX.Element {
         next[i] = { ...prev[i], ...e }
         return next
       })
-    const offs = [
-      api.onDownloadProgress(merge),
-      api.onEngine((e) => setEngine(e)),
-      api.onBinaries((e) =>
-        setBinary(e.phase === 'verify' || (e.total !== null && e.received >= e.total && e.phase !== 'download') ? null : e)
-      )
-    ]
+    const offs = [api.onDownloadProgress(merge)]
     return () => {
       alive = false
       offs.forEach((o) => o())
@@ -69,12 +59,7 @@ export default function App(): React.JSX.Element {
   const tr = (key: I18nKey): string => t(lang, key)
   const starred = activeUrl !== '' && state.bookmarks.some((b) => b.url === activeUrl)
 
-  const toggleDownloads = (): void => {
-    const next = !dlOpen
-    setDlOpen(next)
-    window.oqim.setDownloadsBar(next)
-  }
-  const activeCount = tasks.filter((x) => isActiveStatus(x.status)).length
+  const activeCount = tasks.filter((x) => isLive(x.status)).length
 
   const toggleBar = (): void => {
     const next = !barOpen
@@ -190,14 +175,32 @@ export default function App(): React.JSX.Element {
           </button>
         ))}
         <button
-          className={'icon-btn' + (dlOpen ? ' toggled' : '')}
+          className="icon-btn"
+          data-testid="open-downloads"
           aria-label={tr('downloads.title')}
           title={tr('downloads.title')}
-          aria-pressed={dlOpen}
-          onClick={toggleDownloads}
+          onClick={() => window.oqim.openInternal('downloads')}
         >
           ⇩
           {activeCount > 0 && <span className="badge-count">{activeCount}</span>}
+        </button>
+        <button
+          className="icon-btn"
+          data-testid="open-history"
+          aria-label={tr('toolbar.history')}
+          title={tr('toolbar.history')}
+          onClick={() => window.oqim.openInternal('history')}
+        >
+          🕘
+        </button>
+        <button
+          className="icon-btn"
+          data-testid="open-settings"
+          aria-label={tr('toolbar.settings')}
+          title={tr('toolbar.settings')}
+          onClick={() => window.oqim.openInternal('settings')}
+        >
+          ⚙
         </button>
         <button
           className={'icon-btn' + (barOpen ? ' toggled' : '')}
@@ -234,7 +237,6 @@ export default function App(): React.JSX.Element {
         </div>
       )}
 
-      {dlOpen && <Downloads lang={lang} tasks={tasks} engine={engine} binary={binary} />}
     </div>
   )
 }

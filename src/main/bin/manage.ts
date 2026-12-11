@@ -5,7 +5,7 @@ import { access, mkdir, readdir, rename, rm, stat } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { app } from 'electron'
 import { ErrorCode, OqimError } from '../../shared/errors'
-import type { BinaryProgressEvent } from '../../shared/download'
+import type { BinaryProgressEvent, EngineInfo, EngineMode } from '../../shared/download'
 import type { Bins } from '../download/types'
 import { probeEngine } from './probe'
 import { downloadRanged, isAbort, mapError, removePartial } from '../download/ranged'
@@ -183,14 +183,8 @@ async function ensureYtdlp(dir: string, bins: Bins, onProgress: OnProgress | und
   }
 }
 
-async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | undefined, signal: AbortSignal): Promise<void> {
-  if ((await exists(bins.ffmpeg)) && (await exists(bins.ffprobe))) {
-    onProgress?.({ name: 'ffmpeg', phase: 'verify', received: 0, total: null })
-    // Ishlamasa ('blocked', masalan Application Control) fayllar o'chirilmaydi va qayta yuklanmaydi:
-    // natija engine.json ga yoziladi va zaxira rejim (yt-dlp + JS remux) ishlatiladi.
-    await probeEngine({ ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe })
-    return
-  }
+/** ffmpeg+ffprobe arxivini yuklab, ochib, joyiga qo'yadi (tekshirmaydi). */
+async function fetchFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | undefined, signal: AbortSignal): Promise<void> {
   await rmBin(bins.ffmpeg)
   await rmBin(bins.ffprobe)
 
@@ -223,8 +217,6 @@ async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | un
       }
       onProgress?.({ name, phase: 'extract', received: 1, total: 1 })
     }
-    // Yangi yuklangan ffmpeg ishlamasa xato emas: zaxira rejimga o'tiladi (engine.json)
-    await probeEngine({ ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe }, { timeoutMs: FRESH_TIMEOUT_MS })
   } catch (e) {
     await rmBin(bins.ffmpeg).catch(() => undefined)
     await rmBin(bins.ffprobe).catch(() => undefined)
@@ -235,10 +227,42 @@ async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | un
   }
 }
 
+async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | undefined, signal: AbortSignal): Promise<void> {
+  const pair = { ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe }
+  if ((await exists(bins.ffmpeg)) && (await exists(bins.ffprobe))) {
+    onProgress?.({ name: 'ffmpeg', phase: 'verify', received: 0, total: null })
+    // 'blocked' (masalan Application Control): qayta yuklanmaydi, zaxira rejim (engine.json).
+    // 'corrupted': fayllar o'chirilib BIR marta qayta yuklanadi; yana buzilgan bo'lsa 'blocked' bo'ladi.
+    await probeEngine(pair, { repair: () => fetchFfmpeg(dir, bins, onProgress, signal) })
+    return
+  }
+  await fetchFfmpeg(dir, bins, onProgress, signal)
+  // Yangi yuklangan ffmpeg ishlamasa xato emas: zaxira rejimga o'tiladi (engine.json); buzilgan bo'lsa darhol 'blocked'
+  await probeEngine(pair, { timeoutMs: FRESH_TIMEOUT_MS, repair: async () => undefined })
+}
+
+export interface EnsureOptions {
+  /** 'js' — ffmpeg/ffprobe umuman yuklanmaydi va chaqirilmaydi. */
+  engineMode?: EngineMode
+}
+
+/** "Qayta tekshirish": ffmpeg'ni qo'lda majburan qayta yuklab, qayta tekshiradi (bloklangan bo'lsa ham). */
+export async function recheckEngine(onProgress?: OnProgress, signal?: AbortSignal): Promise<EngineInfo> {
+  await inflight?.catch(() => undefined)
+  const dir = binDir()
+  const bins = binPaths()
+  await mkdir(dir, { recursive: true })
+  await fetchFfmpeg(dir, bins, onProgress, signal ?? new AbortController().signal)
+  return probeEngine({ ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe }, { timeoutMs: FRESH_TIMEOUT_MS, repair: async () => undefined })
+}
+
 let inflight: Promise<Bins> | null = null
 
-export function ensureBinaries(onProgress?: OnProgress, signal?: AbortSignal): Promise<Bins> {
-  if (inflight) return inflight
+let inflightMode: EngineMode = 'auto'
+
+export function ensureBinaries(onProgress?: OnProgress, signal?: AbortSignal, opts: EnsureOptions = {}): Promise<Bins> {
+  const mode = opts.engineMode ?? 'auto'
+  if (inflight && inflightMode === mode) return inflight
   const p = (async (): Promise<Bins> => {
     const sig = signal ?? new AbortController().signal
     const dir = binDir()
@@ -246,7 +270,7 @@ export function ensureBinaries(onProgress?: OnProgress, signal?: AbortSignal): P
     try {
       await mkdir(dir, { recursive: true })
       await ensureYtdlp(dir, bins, onProgress, sig)
-      await ensureFfmpeg(dir, bins, onProgress, sig)
+      if (mode !== 'js') await ensureFfmpeg(dir, bins, onProgress, sig)
       return bins
     } catch (e) {
       const m = mapError(e)
@@ -255,6 +279,7 @@ export function ensureBinaries(onProgress?: OnProgress, signal?: AbortSignal): P
     }
   })()
   inflight = p
+  inflightMode = mode
   const reset = (): void => {
     if (inflight === p) inflight = null
   }

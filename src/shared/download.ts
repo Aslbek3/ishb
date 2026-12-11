@@ -69,7 +69,9 @@ export interface BinaryProgressEvent {
 export const DOWNLOAD_MAX_ACTIVE = 3
 export const DOWNLOAD_CONNECTIONS = 16
 
-export type EngineState = 'ok' | 'blocked' | 'missing'
+/** blocked — OS siyosati (Application Control) bloklagan; corrupted — fayl bor, lekin buzilgan; missing — fayl yo'q */
+export type EngineState = 'ok' | 'blocked' | 'missing' | 'corrupted'
+export type EngineMode = 'auto' | 'js' | 'ffmpeg'
 
 /** ffmpeg/ffprobe tekshiruvi natijasi (userData/engine.json). */
 export interface EngineInfo {

@@ -140,6 +140,8 @@ async function singleStream(opts: RangedOptions, total: number | null): Promise<
       }
     }
   } finally {
+    // fsync + close: holat o'zgarishidan (va validatsiyadan) oldin fayl to'liq diskka yozilgan bo'ladi
+    await fh.sync().catch(() => undefined)
     await fh.close()
   }
   opts.onProgress?.({ bytesDone: bytes, totalBytes: size, progress: size ? 1 : null, speed: 0 })
@@ -267,6 +269,7 @@ async function chunked(opts: RangedOptions, total: number): Promise<RangedResult
   } finally {
     opts.signal.removeEventListener('abort', onOuter)
     await save().catch(() => undefined)
+    await fh.sync().catch(() => undefined)
     await fh.close().catch(() => undefined)
   }
   emit(true)

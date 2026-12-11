@@ -39,6 +39,48 @@ export interface CaptureEntry {
   frameKey?: number
   /** Hook'dan kelgan MSE mime ma'lumotlari */
   mimeHints?: string[]
+  /** Davomiylik (soniya): HLS EXTINF yig'indisi / MPD mediaPresentationDuration; hajmni taxmin qilish uchun */
+  durationSec?: number | null
+}
+
+/** Sifat oynasi (renderer) uchun: sarlavhalar/cookie'siz ko'rinish. */
+export interface QualityOption {
+  idx: number
+  height: number | null
+  codecs: string | null
+  bandwidth: number | null
+  /** Taxminiy hajm (bayt): fayl uchun Content-Length, oqim uchun bandwidth × davomiylik */
+  estBytes: number | null
+}
+export interface QualityAudio {
+  idx: number
+  lang: string | null
+  codecs: string | null
+}
+export interface QualityEntry {
+  id: string
+  kind: CaptureKind
+  host: string
+  drm: boolean
+  contentLength: number | null
+  options: QualityOption[]
+  /** Alohida audio oqimlari (bo'lsa) */
+  audios: QualityAudio[]
+}
+export interface QualityOffer {
+  tabId: number
+  title: string
+  pageUrl: string
+  entries: QualityEntry[]
+}
+/** Renderer -> main: tanlov. Sarlavhalar/cookie main'da entry'dan olinadi. */
+export interface QualityStart {
+  tabId: number
+  entryId: string
+  optionIdx: number
+  audioIdx: number | null
+  /** DRM bo'lsa ham urinib ko'rish (DRM aylanib o'tilmaydi — yuklash DRM_PROTECTED bilan tugashi mumkin) */
+  force: boolean
 }
 
 /** Sahifaga (overlay) beriladigan, maxfiy sarlavhalarsiz ko'rinish. */

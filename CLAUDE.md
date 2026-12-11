@@ -8,7 +8,7 @@ Paket ID: `uz.oqim.app`. Til: TypeScript (strict). Skelet: electron-vite (react-
 - `src/main/capture/` — ushlash: netSniffer (tarmoq), drmCheck, variants (sifatlar), overlay (tugma); hook: `src/preload/captureHook.ts`
 - `src/main/download/` — yuklash: queue (navbat, 3 faol), ranged/fileJob (16 Range), streamJob (ffmpeg), finalize; `src/main/bin/manage.ts` — yt-dlp/ffmpeg/ffprobe
 - `src/preload/` — preload skriptlar (faqat kerakli API `window.oqim` orqali)
-- `src/renderer/` — UI (React)
+- `src/renderer/` — UI (React). Bitta bundle, `?page=` bilan: `chrome` (tab/toolbar), `downloads|history|settings|player` (ichki tablar, `oqim://`), `modal` (sifat oynasi, birinchi ochilish), `indicator` (pastki burchak). Cookie/sarlavhalar renderer'ga berilmaydi: `quality:start` main'da quriladi (`capture/offer.ts`)
 - `src/shared/` — tiplar, `i18n.ts`, `errors.ts`
 - `assets/` — belgi, ikonkalar; `build/` — electron-builder resurslari
 

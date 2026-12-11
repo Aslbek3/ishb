@@ -2,6 +2,11 @@ import type { WebContents } from 'electron'
 import type { CaptureEntry, OverlayEntry } from '../../shared/capture'
 import { t, type I18nKey, type Lang } from '../../shared/i18n'
 
+import { randomBytes } from 'node:crypto'
+
+/** Overlay tugmasi bosilganda sahifa console'ga shu prefiks bilan yozadi (main tinglaydi). Har ishga tushishda tasodifiy. */
+export const OPEN_SIGNAL = `oqim-open:${randomBytes(6).toString('hex')}:`
+
 const LABEL_KEYS = [
   'capture.button',
   'capture.protected',
@@ -49,7 +54,7 @@ if(!o){
  var st=document.createElement('style');
  st.textContent='*{box-sizing:border-box;font-family:system-ui,sans-serif}.wrap{display:flex;flex-direction:column;align-items:flex-end;gap:8px}'
  +'.fab{all:unset;cursor:pointer;background:#2563eb;color:#fff;font-size:14px;font-weight:600;padding:10px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.35)}'
- +'.fab:hover{background:#1d4ed8}.fab.drm{background:#dc2626;cursor:default}.fab.hint{background:#475569;cursor:default;font-weight:500;font-size:12px}.fab.compact{padding:6px 9px;font-size:13px}'
+ +'.fab:hover{background:#1d4ed8}.fab.drm{background:#dc2626}.fab.hint{background:#475569;cursor:default;font-weight:500;font-size:12px}.fab.compact{padding:6px 9px;font-size:13px}'
  +'.panel{width:340px;max-width:calc(100vw - 32px);max-height:70vh;overflow:auto;background:#fff;color:#111;border-radius:12px;box-shadow:0 8px 30px rgba(0,0,0,.4);padding:12px;font-size:13px}'
  +'.hd{display:flex;justify-content:space-between;align-items:center;font-weight:700;margin-bottom:8px}'
  +'.x{all:unset;cursor:pointer;padding:2px 8px;font-size:16px}.item{border-top:1px solid #e5e7eb;padding:8px 0}'
@@ -58,7 +63,7 @@ if(!o){
  +'.tag{display:inline-block;background:#dc2626;color:#fff;border-radius:4px;padding:1px 6px;font-size:11px;margin-left:6px}.sec{color:#6b7280;font-size:11px;margin-top:6px;text-transform:uppercase}';
  root.appendChild(st);
  var wrap=document.createElement('div');wrap.className='wrap';root.appendChild(wrap);
- o={host:host,wrap:wrap,open:false,P:null,
+ o={host:host,wrap:wrap,P:null,
   update:function(p){
    o.P=p;var L=p.labels;
    if(!p.entries.length&&!p.inner){host.style.display='none';return}
@@ -67,45 +72,14 @@ if(!o){
    if(!p.entries.length){wrap.textContent='';var hb=document.createElement('div');hb.className='fab hint';hb.textContent=L['capture.innerPlayer'];wrap.appendChild(hb);return}
    var compact=window.innerWidth<300||window.innerHeight<200;
    var all=p.entries.every(function(e){return e.drm});
-   if(all)o.open=false;
    wrap.textContent='';
-   if(o.open){wrap.appendChild(o.panel(p))}
    var b=document.createElement('button');b.className='fab'+(all?' drm':'');
    var full=all?L['capture.protected']:(L['capture.button']+' ('+p.entries.length+')');
    if(compact){b.className+=' compact';b.title=full;b.textContent=all?'\\u26a0':'\\u2b07'+(p.entries.length>1?p.entries.length:'')}else b.textContent=full;
-   if(!all)b.addEventListener('click',function(ev){ev.stopPropagation();o.open=!o.open;o.update(o.P)});
+   // bosilganda sifat oynasi (asosiy renderer) ochiladi: main console-xabar orqali biladi
+   b.addEventListener('click',function(ev){ev.stopPropagation();try{console.debug(p.signal+JSON.stringify(p.entries.map(function(e){return e.id})))}catch(_){}});
    wrap.appendChild(b);
-  },
-  panel:function(p){
-   var L=p.labels,d=document.createElement('div');d.className='panel';
-   var hd=document.createElement('div');hd.className='hd';
-   var h=document.createElement('span');h.textContent=L['capture.title'];hd.appendChild(h);
-   var x=document.createElement('button');x.className='x';x.textContent='\\u00d7';x.title=L['capture.close'];
-   x.addEventListener('click',function(){o.open=false;o.update(o.P)});hd.appendChild(x);d.appendChild(hd);
-   function mb(n){return (n/1048576).toFixed(1)+' '+L['unit.mb']}
-   function rate(n){return n>=1e6?(n/1e6).toFixed(1)+' '+L['unit.mbps']:Math.round(n/1e3)+' '+L['unit.kbps']}
-   function row(txt,r){var e=document.createElement('div');e.className='row';var a=document.createElement('span');a.textContent=txt;e.appendChild(a);if(r){var c=document.createElement('span');c.textContent=r;e.appendChild(c)}return e}
-   p.entries.forEach(function(e){
-    var it=document.createElement('div');it.className='item';
-    var nm=document.createElement('div');nm.className='name';
-    var label;try{var u=new URL(e.url);label=(u.pathname.split('/').pop()||u.host)+' \\u00b7 '+u.host}catch(_){label=e.url}
-    nm.textContent=e.kind.toUpperCase()+' \\u00b7 '+label;
-    if(e.drm){var tg=document.createElement('span');tg.className='tag';tg.textContent=L['capture.protected'];nm.appendChild(tg)}
-    it.appendChild(nm);
-    var meta=[];if(e.contentLength)meta.push(mb(e.contentLength));if(e.segments)meta.push(e.segments+' '+L['capture.segments']);
-    if(meta.length){var m=document.createElement('div');m.className='meta';m.textContent=meta.join(' \\u00b7 ');it.appendChild(m)}
-    if(e.drm){var n=document.createElement('div');n.className='meta';n.textContent=L['capture.drmNote'];it.appendChild(n)}
-    else{
-     var vs=e.variants.filter(function(v){return v.kind==='video'}),as=e.variants.filter(function(v){return v.kind==='audio'});
-     if(!vs.length&&!as.length)it.appendChild(row(L['capture.noVariants']));
-     vs.forEach(function(v){
-      var q=v.height?v.height+'p':(e.kind==='file'?L['capture.original']:L['capture.unknownQuality']);
-      it.appendChild(row(q,[v.bandwidth?rate(v.bandwidth):'',v.codecs||''].filter(Boolean).join(' \\u00b7 ')))});
-     if(as.length){var s=document.createElement('div');s.className='sec';s.textContent=L['capture.audio'];it.appendChild(s);
-      as.forEach(function(v){it.appendChild(row((v.lang||L['capture.audio']),[v.bandwidth?rate(v.bandwidth):'',v.codecs||''].filter(Boolean).join(' \\u00b7 ')))})}
-    }
-    d.appendChild(it)});
-   return d}
+  }
  };
  document[K]=o;(document.documentElement||document).appendChild(host);
  window.addEventListener('resize',function(){if(o.P)o.update(o.P)});
@@ -145,6 +119,7 @@ export class Overlay {
       const inner = frame === wc.mainFrame && own.length === 0 && subHas
       const payload = JSON.stringify({
         labels,
+        signal: OPEN_SIGNAL,
         entries: toOverlayEntries(own),
         inner,
         onlyIfExists: own.length === 0 && !inner

@@ -192,7 +192,9 @@ export class DownloadQueue extends EventEmitter {
       // ffmpeg bloklangan bo'lsa (engine.json) zaxira rejim: yt-dlp native + JS remux
       const info = (this.deps.engine ?? readEngineInfo)()
       this.emit('engine', info)
-      const useJs = info?.remuxEngine === 'js'
+      const mode = this.deps.getSettings().engineMode ?? 'auto'
+      // js — ffmpeg umuman chaqirilmaydi; ffmpeg — majburan ffmpeg (bloklangan bo'lsa ham); auto — probe natijasi
+      const useJs = mode === 'js' || (mode === 'auto' && info?.remuxEngine === 'js')
       if (task.kind === 'file') {
         await runFileJob({ task, partPath: part, signal: r.ac.signal, onProgress, refreshContext: this.deps.refreshContext })
         task.progress = 1
@@ -271,7 +273,16 @@ export class DownloadQueue extends EventEmitter {
   private async streamJs(task: DownloadTask, bins: Bins, onProgress: (p: ProgressInfo) => void, signal: AbortSignal): Promise<void> {
     this.warn(task, ErrorCode.REMUX_JS_FALLBACK)
     const outBase = task.outputPath.replace(/\.mp4$/i, '') + '.raw'
-    const got = await (this.deps.ytdlp ?? runYtdlpNative)({ task, bins, outBase, signal, onProgress })
+    const got = await (this.deps.ytdlp ?? runYtdlpNative)({
+      task,
+      bins,
+      outBase,
+      signal,
+      onProgress,
+      // pauzada `.part` saqlanadi (davom ettiriladi); bekor qilinganda o'chiriladi
+      cleanupOnAbort: () => this.running.get(task.id)?.reason !== 'pause'
+    })
+    if (got.resumedFromScratch) this.warn(task, ErrorCode.RESUMED_FROM_SCRATCH)
     task.progress = 1
     task.speed = 0
     let final = task.outputPath

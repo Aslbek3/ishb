@@ -8,6 +8,7 @@ export const ErrorCode = {
   CANCELLED: 'CANCELLED',
   /** Ogohlantirish (xato emas): ffmpeg o'rniga JS remux ishlatildi */
   REMUX_JS_FALLBACK: 'REMUX_JS_FALLBACK',
+  RESUMED_FROM_SCRATCH: 'RESUMED_FROM_SCRATCH',
   /** Kodek JS bilan ishlanmaydi; fayl .ts bo'lib saqlandi (ogohlantirish) */
   UNSUPPORTED_CODEC: 'UNSUPPORTED_CODEC',
   BAD_OUTPUT: 'BAD_OUTPUT',

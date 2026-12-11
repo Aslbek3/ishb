@@ -7,6 +7,9 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
+import { ctx, dumpArtifacts, makeWaitForState, maybeRepeat } from './helpers.mjs'
+
+maybeRepeat(fileURLToPath(import.meta.url))
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
@@ -28,7 +31,7 @@ async function evalAt(wsUrl, expression) {
   return res.result?.result?.value
 }
 const chrome = async (expr) => {
-  const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('index.html'))
+  const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('page=chrome'))
   return evalAt(t.webSocketDebuggerUrl, expr)
 }
 async function waitFor(fn, ms = 60000) {
@@ -49,16 +52,24 @@ const app = spawn(electron, [root, `--remote-debugging-port=${CDP}`, `--user-dat
 })
 let failed = 0
 const results = []
+ctx.dir = out
+ctx.validate = async (p) => { const b = readFileSync(p); return { size: b.length, ftyp: b.subarray(4, 8).toString('latin1'), tsSync: b[0] === 0x47 } }
 async function test(name, fn) {
-  try { await fn(); results.push(`PASS  ${name}`) } catch (e) { failed++; results.push(`FAIL  ${name}\n      ${e.message}`) }
+  ctx.task = null
+  try { await fn(); results.push(`PASS  ${name}`) } catch (e) {
+    failed++
+    const art = await dumpArtifacts(name, { error: e.message }).catch(() => '(artefakt yozilmadi)')
+    results.push(`FAIL  ${name}\n      ${e.message}\n      artefakt: ${art}`)
+  }
 }
 const add = (path, title) => chrome(`window.oqim.downloadAdd(${JSON.stringify({ tabId: 1, source: 'net', url: M + path, headers: { cookie: 'sid=oqim123' }, kind: 'hls', quality: null, title, pageUrl: M + '/' })}).then(t => t.id)`)
 const task = (id) => chrome(`window.oqim.downloadList().then(l => l.find(t => t.id === ${JSON.stringify(id)}))`)
-// birinchi yt-dlp ishga tushishi (sovuq start, antivirus skaneri) uzoq davom etishi mumkin
-const finished = (id) => waitFor(async () => { const t = await task(id); return t && ['done', 'failed', 'cancelled'].includes(t.status) && t }, 180000)
+// Vaqtga emas, HOLATGA ishonamiz. Birinchi yt-dlp ishga tushishi (sovuq start, antivirus skaneri) uzoq davom etishi mumkin
+const waitForState = makeWaitForState(task)
+const finished = (id) => waitForState(id, ['done', 'failed', 'cancelled'], 180000)
 
 try {
-  await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.includes('index.html')), 30000)
+  await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.includes('page=chrome')), 30000)
 
   await test('1. ishga tushganda ffmpeg HAQIQATAN bloklangani aniqlanadi → remuxEngine=js, engine.json yoziladi', async () => {
     const info = await waitFor(() => chrome('window.oqim.engineInfo()'), 40000)
@@ -89,13 +100,15 @@ try {
     assert.equal(readFileSync(t.outputPath)[0], 0x47)
   })
 
-  await test('4. UI: banner va "Telegram uchun mp4 emas" belgisi', async () => {
-    await chrome(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('⇩'))?.click()`)
+  await test('4. UI: yuklashlar tabida banner va "Telegram uchun mp4 emas" belgisi', async () => {
+    await chrome(`document.querySelector('[data-testid=open-downloads]').click()`)
     const text = await waitFor(async () => {
-      const s = await chrome('document.body.innerText')
+      const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('page=downloads'))
+      if (!t) return false
+      const s = await evalAt(t.webSocketDebuggerUrl, 'document.body.innerText')
       return s.includes('zaxira') && s.includes('Telegram') && s
     }, 15000)
-    assert.ok(/ffmpeg ishlamaydi/i.test(text), text.slice(0, 300))
+    assert.ok(/ffmpeg ishlamaydi.*HEVC videolar mp4 bo‘lmaydi/is.test(text), text.slice(0, 300))
   })
 
   await test('5. buzilgan HLS → BAD_OUTPUT', async () => {

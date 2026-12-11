@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, extname, join } from 'node:path'
 import type { DownloadTask } from '../../shared/download'
@@ -21,9 +21,22 @@ export interface YtdlpNativeOptions {
   onProgress: (p: ProgressInfo) => void
   /** Cookie fayli uchun vaqtinchalik papka (default os.tmpdir()). */
   tmpDir?: string
-  /** Bekor qilinganda `<outBase>.*` qoldiqlarini o'chirish (default true; --no-part: davom ettirib bo'lmaydi). */
-  cleanupOnAbort?: boolean
+  /**
+   * To'xtatilganda `<outBase>.*` qoldiqlarini o'chirish (default true). Pauza uchun `false` (yoki funksiya):
+   * `.part` saqlanadi va keyingi ishga tushishda yt-dlp `-c` bilan davom ettiradi.
+   */
+  cleanupOnAbort?: boolean | (() => boolean)
 }
+
+export interface YtdlpNativeResult {
+  file: string
+  ext: string
+  /** Oldingi `.part` bor edi, lekin yt-dlp davom eta olmadi va qaytadan boshladi. */
+  resumedFromScratch: boolean
+}
+
+/** yt-dlp davom ettirganda yozadigan xabarlar ("Resuming download at byte N", fragment tiklash). */
+const RESUME_MARKER = /resuming (?:download )?(?:at|from)|resume/i
 
 function headerClean(s: string): string {
   return String(s).replace(/[\r\n]+/g, ' ').trim()
@@ -81,13 +94,56 @@ async function findOutputs(outBase: string): Promise<string[]> {
 
 const isTemp = (f: string): boolean => /\.(part|ytdl|json|temp|tmp)$/i.test(f) || /-Frag\d+/i.test(f)
 
+/** `<outBase>.*` ichidagi `.part` fayllarning jami hajmi (davom ettirish uchun boshlang'ich bayt). */
+async function partBytes(outBase: string): Promise<number> {
+  let n = 0
+  for (const f of await findOutputs(outBase)) {
+    if (/\.part$/i.test(f)) n += (await stat(f).catch(() => null))?.size ?? 0
+  }
+  return n
+}
+
 async function removeOutputs(outBase: string): Promise<void> {
   for (const f of await findOutputs(outBase)) await rm(f, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined)
 }
 
-export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<{ file: string; ext: string }> {
+export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNativeResult> {
   const { task, bins, outBase, signal, onProgress } = opts
   if (signal.aborted) throw abortError()
+  // HLS fragment yuklagich `.part` ni faqat `.ytdl` (fragment holati, index >= 1) bilan davom ettira oladi.
+  // Aks holda yt-dlp `.part` ga oxiridan qo'shib yozadi va chiqish BUZILADI — bunday `.part` o'chirilib, qaytadan boshlanadi.
+  let staleParts = false
+  if (task.kind === 'hls') {
+    for (const f of await findOutputs(outBase)) {
+      if (!/\.part$/i.test(f)) continue
+      const state = f.replace(/\.part$/i, '.ytdl')
+      let idx = 0
+      try {
+        const j = JSON.parse(await readFile(state, 'utf8')) as { downloader?: { current_fragment?: { index?: number } } }
+        idx = j.downloader?.current_fragment?.index ?? 0
+      } catch {
+        idx = 0
+      }
+      if (idx < 1) {
+        await rm(f, { force: true })
+        await rm(state, { force: true })
+        staleParts = true
+      }
+    }
+  }
+  const startBytes = await partBytes(outBase)
+  let sawResume = false
+  let reported = startBytes
+  if (startBytes > 0) {
+    // Pauzadan keyin foiz nolga sakramasligi uchun darhol mavjud `.part` hajmini ko'rsatamiz
+    const total = task.totalBytes
+    onProgress({
+      bytesDone: startBytes,
+      totalBytes: total,
+      progress: total && total > 0 ? Math.min(1, startBytes / total) : task.progress,
+      speed: 0
+    })
+  }
 
   const isHls = task.kind === 'hls'
   const url = isHls ? (task.quality?.videoUrl ?? task.url) : task.url
@@ -96,7 +152,8 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<{ file: 
   const args = [
     '--hls-prefer-native',
     '-N', '4',
-    '--no-part',
+    // --no-part YO'Q: yt-dlp standart `.part` bilan yozadi; to'xtatilsa saqlanadi va `-c` bilan davom etadi
+    ...(startBytes > 0 ? ['-c'] : []),
     '--no-playlist',
     '--no-warnings',
     '--newline',
@@ -174,9 +231,12 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<{ file: 
         const m = /^(\d+(?:\.\d+)?|NA|None)\|([^|]*)\|([^|]*)\|([^|]*)$/.exec(l)
         if (!m) {
           out = tail(out + l + '\n', 4000)
+          if (RESUME_MARKER.test(l)) sawResume = true
           return
         }
-        const done = num(m[1]) ?? 0
+        // `.part` hajmi hisobga olinadi: foiz pauzadan keyin pasaymaydi
+        const done = Math.max(num(m[1]) ?? 0, startBytes > 0 ? reported : 0)
+        reported = done
         const total = num(m[2]) ?? num(m[3])
         const now = Date.now()
         const own = meter.push(done, now)
@@ -212,7 +272,8 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<{ file: 
       if (signal.aborted) onAbort()
     })
   } catch (e) {
-    if (signal.aborted && (opts.cleanupOnAbort ?? true)) await removeOutputs(outBase)
+    const co = opts.cleanupOnAbort ?? true
+    if (signal.aborted && (typeof co === 'function' ? co() : co)) await removeOutputs(outBase)
     throw e
   } finally {
     if (cookieFile) await rm(cookieFile, { force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined)
@@ -229,5 +290,5 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<{ file: 
       bestSize = s
     }
   }
-  return { file: best, ext: extname(best).replace(/^\./, '').toLowerCase() }
+  return { file: best, ext: extname(best).replace(/^\./, '').toLowerCase(), resumedFromScratch: staleParts || (task.kind !== 'hls' && startBytes > 0 && !sawResume) }
 }

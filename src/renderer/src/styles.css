@@ -47,7 +47,6 @@ input { font: inherit; user-select: text; -webkit-user-select: text; }
 
 .icon-btn { position: relative; }
 .badge-count { position: absolute; top: 1px; right: 0; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px; background: #2a6df4; color: #fff; font-size: 10px; line-height: 15px; text-align: center; }
-.downloads { height: 150px; flex: none; overflow-y: auto; padding: 6px 8px; background: #f6f7f9; border-bottom: 1px solid #d8dce3; display: flex; flex-direction: column; gap: 6px; }
 .dl-empty { padding: 4px 2px; }
 .dl-banner { flex: none; padding: 4px 10px; border-radius: 6px; font-size: 12px; }
 .dl-banner.warn { background: #fff4c2; color: #6b5200; }
@@ -70,3 +69,49 @@ input { font: inherit; user-select: text; -webkit-user-select: text; }
 .dl-actions { flex: none; display: flex; gap: 4px; }
 .dl-btn { height: 24px; padding: 0 10px; border-radius: 6px; background: #e6e9ef; font-size: 12px; }
 .dl-btn:hover { background: #dbe0e8; }
+
+/* Ichki sahifalar (yuklashlar, tarix, sozlamalar, pleyer) */
+html[data-page]:not([data-page='chrome']) body { background: #f4f5f8; }
+html[data-page='modal'] body, html[data-page='indicator'] body { background: transparent; }
+.page { height: 100%; overflow-y: auto; padding: 18px 28px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+.page h1 { margin: 0; font-size: 20px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page h2 { margin: 12px 0 4px; font-size: 13px; color: #5a6270; text-transform: uppercase; letter-spacing: 0.04em; }
+.page-head { display: flex; align-items: center; gap: 8px; }
+.page-actions { display: flex; gap: 8px; }
+.dl-site { flex: none; font-size: 11px; color: #7a828e; }
+.dl-hint { color: #6b5200; }
+.dl-btn.primary { background: #2a6df4; color: #fff; }
+.dl-btn.primary:hover:not(:disabled) { background: #1d57cc; }
+.dl-btn.danger { background: #dc2626; color: #fff; }
+.dl-btn:disabled { opacity: 0.5; cursor: default; }
+.field { height: 30px; padding: 0 10px; border: 1px solid #c9ced8; border-radius: 6px; background: #fff; min-width: 0; flex: 1; }
+.field.short { flex: none; width: 240px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.hint { margin: 2px 0; font-size: 11px; color: #7a828e; }
+.kv td { padding: 3px 18px 3px 0; }
+.settings section { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; }
+.settings section .row { align-self: stretch; }
+.video { width: 100%; max-height: calc(100% - 90px); background: #000; border-radius: 8px; }
+
+/* Sifat oynasi / birinchi ochilish */
+.backdrop { position: fixed; inset: 0; background: rgba(15, 20, 30, 0.45); display: flex; align-items: center; justify-content: center; }
+.dialog { width: 460px; max-width: calc(100vw - 40px); max-height: calc(100vh - 40px); overflow-y: auto; padding: 18px 20px; border-radius: 12px; background: #fff; box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35); display: flex; flex-direction: column; gap: 10px; }
+.dialog h2 { margin: 0; font-size: 17px; }
+.dlg-sub { color: #5a6270; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+.dlg-actions .dl-btn { height: 30px; padding: 0 16px; }
+.options { display: flex; flex-direction: column; gap: 4px; max-height: 260px; overflow-y: auto; }
+.opt { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; border: 1px solid #e1e4ea; cursor: pointer; }
+.opt.on { border-color: #2a6df4; background: #eef3ff; }
+.opt-h { font-weight: 600; min-width: 54px; }
+.opt-c { color: #5a6270; min-width: 54px; }
+.opt-s { margin-left: auto; color: #7a828e; font-size: 12px; }
+.audio-line { padding: 6px 10px; border-radius: 8px; background: #f3f4f6; color: #3c4350; }
+
+/* Pastki burchak indikatori */
+.indicator { height: 100%; margin: 0; padding: 10px 12px; border-radius: 12px; background: #1f2937; color: #fff; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4); display: flex; flex-direction: column; justify-content: space-between; }
+.ind-top, .ind-bottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ind-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; min-width: 0; }
+.indicator .dl-bar { background: #374151; margin: 2px 0; }
+.indicator .dl-btn { background: #374151; color: #fff; }
+.indicator .dl-btn:hover { background: #4b5563; }

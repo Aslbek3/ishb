@@ -2,7 +2,8 @@ import { ipcMain, type Session, type WebContents } from 'electron'
 import { HOOK_CHANNEL, type HookRecord } from '../../shared/capture'
 import type { Lang } from '../../shared/i18n'
 import { NetSniffer } from './netSniffer'
-import { Overlay } from './overlay'
+import { OPEN_SIGNAL, Overlay } from './overlay'
+import type { CaptureEntry } from '../../shared/capture'
 
 function isHookRecord(r: unknown): r is HookRecord {
   if (!r || typeof r !== 'object') return false
@@ -32,6 +33,9 @@ export class CaptureService {
   private readonly contents = new Map<number, WebContents>() // tabId -> webContents
   private readonly tabByWc = new Map<number, number>() // webContents.id -> tabId
 
+  /** Overlay tugmasi bosilganda: tab va shu frame yozuvlari (renderer oynasini ochish uchun). */
+  onOpen: (tabId: number, entries: CaptureEntry[]) => void = () => undefined
+
   constructor(ses: Session, getLang: () => Lang) {
     this.overlay = new Overlay(getLang)
     this.sniffer = new NetSniffer(
@@ -51,6 +55,20 @@ export class CaptureService {
     // yangi sahifa navigatsiyasi boshlanganda eski ro'yxat tozalanadi (javob sarlavhalaridan oldin)
     wc.on('did-start-navigation', (d) => {
       if (d.isMainFrame && !d.isSameDocument) this.sniffer.clearTab(tabId)
+    })
+    wc.on('console-message', (details: { message?: string } | unknown, ...legacy: unknown[]) => {
+      // Electron 35+: yagona ob'ekt; eski imzo: (event, level, message)
+      const msg = (details as { message?: string })?.message ?? (typeof legacy[1] === 'string' ? legacy[1] : '')
+      if (!msg.startsWith(OPEN_SIGNAL)) return
+      try {
+        const ids = JSON.parse(msg.slice(OPEN_SIGNAL.length)) as unknown
+        if (!Array.isArray(ids)) return
+        const set = new Set(ids.filter((x): x is string => typeof x === 'string'))
+        const list = this.sniffer.list(tabId).filter((e) => set.has(e.id))
+        if (list.length) this.onOpen(tabId, list)
+      } catch {
+        /* noto'g'ri xabar */
+      }
     })
     wc.on('dom-ready', () => this.refresh(tabId))
     wc.on('did-frame-finish-load', () => this.refresh(tabId))
@@ -95,6 +113,10 @@ export class CaptureService {
       await new Promise((r) => setTimeout(r, 300))
     }
     return null
+  }
+
+  entryById(tabId: number, id: string): CaptureEntry | undefined {
+    return this.sniffer.list(tabId).find((e) => e.id === id)
   }
 
   tabIdOf(webContentsId: number): number | undefined {

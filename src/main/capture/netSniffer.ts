@@ -5,7 +5,7 @@ import { fetchText } from './fetchText'
 import { normalizeUrl } from './urlNorm'
 import { buildChromeUserAgent } from '../ua'
 import { detectDrm, looksLikeHlsMaster, looksLikeHlsMedia } from './drmCheck'
-import { parseHlsMaster, parseHlsSegments, parseMpd } from './variants'
+import { hlsDuration, mpdDuration, parseHlsMaster, parseHlsSegments, parseMpd } from './variants'
 
 const MAX_PER_TAB = 50
 const MIN_FILE_BYTES = 20_000
@@ -359,6 +359,7 @@ export class NetSniffer {
     if (kind === 'dash') {
       entry.drm = detectDrm('dash', text)
       entry.variants = parseMpd(text, url, headers)
+      entry.durationSec = mpdDuration(text)
       this.insert(tabId, entry)
       return
     }
@@ -373,10 +374,11 @@ export class NetSniffer {
       for (const e of this.list(tabId)) if (absorbed.has(e.id)) entry.segmentCount += e.segmentCount
       if (absorbed.size) this.remove(tabId, absorbed)
       this.insert(tabId, entry)
-      if (!entry.drm && variants[0]) {
+      if (variants[0]) {
         try {
           const first = await fetchText(this.ses, variants[0].url, headers)
-          if (detectDrm('hls', first)) {
+          entry.durationSec = hlsDuration(first)
+          if (!entry.drm && detectDrm('hls', first)) {
             entry.drm = true
             this.emit(tabId)
           }
@@ -392,6 +394,7 @@ export class NetSniffer {
       const parent = this.list(tabId).find((e) => this.children.get(e.id)?.has(url))
       const owner = parent ?? entry
       this.registerSegments(tabId, owner.id, parseHlsSegments(text, url))
+      owner.durationSec ??= hlsDuration(text)
       if (parent) {
         if (drm && !parent.drm) {
           parent.drm = true

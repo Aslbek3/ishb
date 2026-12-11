@@ -30,7 +30,7 @@ async function evalAt(wsUrl, expression) {
 }
 const targets = async (port) => (await fetch(`http://127.0.0.1:${port}/json`)).json()
 const mainEval = async (expr) => evalAt((await targets(INSPECT))[0].webSocketDebuggerUrl, expr)
-const chromeEval = async (expr) => evalAt((await targets(CDP)).find((t) => t.url.includes('index.html')).webSocketDebuggerUrl, expr)
+const chromeEval = async (expr) => evalAt((await targets(CDP)).find((t) => t.url.includes('page=chrome')).webSocketDebuggerUrl, expr)
 
 const entries = async () =>
   JSON.parse(
@@ -76,7 +76,7 @@ async function test(name, fn) {
 }
 
 try {
-  await waitFor(async () => (await targets(CDP)).some((t) => t.url.includes('index.html')) && (await targets(INSPECT)).length, 30000)
+  await waitFor(async () => (await targets(CDP)).some((t) => t.url.includes('page=chrome')) && (await targets(INSPECT)).length, 30000)
   await waitFor(() => mainEval('typeof __capture === "object"'), 15000)
 
   await test('1. to‘g‘ridan-to‘g‘ri mp4 URL (mainFrame) ushlanadi, tugma chiqadi', async () => {

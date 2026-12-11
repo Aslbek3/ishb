@@ -1,13 +1,16 @@
 // Zaxira rejim (ffmpeg ishlamaydi): yt-dlp native + JS remux, navbat orqali, real yt-dlp bilan.
-import test, { before, after } from 'node:test'
+import rawTest, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import ts from 'typescript'
 import { startServers } from './server.mjs'
+import { ctx, dumpArtifacts, makeWaitForState, maybeRepeat } from './helpers.mjs'
+
+maybeRepeat(fileURLToPath(import.meta.url))
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const M = 'http://127.0.0.1:8101'
@@ -42,6 +45,19 @@ after(async () => {
   rmSync(build, { recursive: true, force: true })
 })
 
+// Yiqilganda artefakt yoziladi (test/.artifacts/)
+function test(name, opts, fn) {
+  if (typeof opts === 'function') { fn = opts; opts = {} }
+  rawTest(name, opts, async (t) => {
+    ctx.task = null
+    try { await fn(t) } catch (e) {
+      const dir = await dumpArtifacts(name, { error: String(e?.message ?? e) }).catch(() => '?')
+      console.log('ARTEFAKT:', dir)
+      throw e
+    }
+  })
+}
+
 const BLOCKED = { remuxEngine: 'js', ffmpeg: 'blocked', ffprobe: 'blocked', detail: 'Application Control', checkedAt: Date.now() }
 let n = 0
 function makeQueue() {
@@ -55,15 +71,25 @@ function makeQueue() {
     engine: () => BLOCKED
   })
   queues.push(q)
+  ctx.dir = join(dir, 'out')
+  ctx.validate = (p) => validate.validateOutput(p)
   return { q, dir }
 }
 const req = (path, over = {}) => ({ tabId: 1, source: 'net', url: `${M}${path}`, headers: { cookie: 'sid=oqim123' }, kind: 'hls', quality: null, title: 'clip', pageUrl: M + '/', ...over })
-async function until(fn, ms = 60000) {
+// Holat kutish (vaqt emas): oxirgi holat/artefakt uchun ctx yangilanadi
+// Faol va bayt kelgan holatni kutadi (sovuq yt-dlp start uchun uzoq muddat)
+async function activeWithBytes(q, id, ms = 120000) {
   const end = Date.now() + ms
-  while (Date.now() < end) { const v = await fn(); if (v) return v; await sleep(100) }
-  throw new Error('timeout')
+  while (Date.now() < end) {
+    const t = q.get(id)
+    ctx.task = t
+    if (t.status === 'active' && t.bytesDone > 0) return t
+    if (['done', 'failed', 'cancelled'].includes(t.status)) throw new Error(`faol holatga yetmadi: ${t.status} ${t.errorCode} ${t.errorDetail}`)
+    await sleep(100)
+  }
+  throw new Error(`activeWithBytes vaqt tugadi: ${JSON.stringify(q.get(id))}`)
 }
-const finished = (q, id) => until(() => ['done', 'failed', 'cancelled'].includes(q.get(id).status) && q.get(id))
+const finished = (q, id, ms = 120000) => makeWaitForState((i) => q.get(i))(id, ['done', 'failed', 'cancelled'], ms)
 
 test('1. HLS H.264+AAC: yt-dlp native + mux.js → haqiqiy mp4, ogohlantirish bilan', { skip: !haveYtdlp }, async () => {
   const { q } = makeQueue()
@@ -117,4 +143,68 @@ test('5. fayl mp4 emas (axlat) → BAD_OUTPUT', async () => {
   const done = await finished(q, t.id)
   assert.equal(done.status, 'failed')
   assert.equal(done.errorCode, ErrorCode.BAD_OUTPUT)
+})
+
+test('6. native: pauza .part ni saqlaydi, davom ettirish davom etadi (qaytadan boshlamaydi, foiz tushmaydi)', { skip: !haveYtdlp }, async () => {
+  const { q } = makeQueue()
+  const bytes = []
+  q.on('progress', (e) => bytes.push({ s: e.status, b: e.bytesDone }))
+  const t = q.add(req('/tsreal/h264/index.m3u8?step=2500'))
+  await activeWithBytes(q, t.id)
+  q.pause(t.id)
+  await makeWaitForState((i) => q.get(i))(t.id, ['paused'], 30000)
+  const raw = t.outputPath.replace(/\.mp4$/, '') + '.raw'
+  const dir = join(t.outputPath, '..')
+  const left = readdirSync(dir).filter((n) => n.startsWith(basename(raw) + '.'))
+  assert.ok(left.some((n) => n.endsWith('.part')), `.part saqlanishi kerak: ${left}`)
+  const pausedBytes = q.get(t.id).bytesDone
+  assert.ok(pausedBytes > 0)
+  const mark = bytes.length
+  q.resume(t.id)
+  const done = await finished(q, t.id)
+  assert.equal(done.status, 'done', `${done.errorCode} ${done.errorDetail}`)
+  assert.ok(!done.warnings.includes(ErrorCode.RESUMED_FROM_SCRATCH), 'davom ettirildi, qaytadan boshlanmadi')
+  assert.ok((await validate.validateMp4(done.outputPath)).ok)
+  const after = bytes.slice(mark).filter((x) => x.s === 'active').map((x) => x.b)
+  assert.ok(after.length > 0 && after.every((b) => b >= pausedBytes), `foiz pauzadan keyin tushmasligi kerak: ${pausedBytes} -> ${after}`)
+})
+
+test('7. native: bekor qilish .part ni ham o‘chiradi', { skip: !haveYtdlp }, async () => {
+  const { q } = makeQueue()
+  const t = q.add(req('/tsreal/h264/index.m3u8?step=2500'))
+  await activeWithBytes(q, t.id)
+  q.cancel(t.id)
+  await makeWaitForState((i) => q.get(i))(t.id, ['cancelled'], 30000)
+  await sleep(500)
+  const dir = join(t.outputPath, '..')
+  assert.deepEqual(readdirSync(dir), [])
+})
+
+test('8. engineMode: js — ffmpeg umuman chaqirilmaydi; ffmpeg — majburan ffmpeg yo‘li', async () => {
+  const calls = []
+  const mk = (mode, engine) => {
+    const dir = join(work, `m${++n}`)
+    const q = new DownloadQueue({
+      file: join(dir, 'downloads.json'),
+      getSettings: () => ({ lang: 'uz', downloadDir: join(dir, 'out'), fileTemplate: '{sarlavha}', engineMode: mode }),
+      defaultDir: () => join(dir, 'out'),
+      ensureBins: async () => ({ ytdlp: 'y', ffmpeg: 'f', ffprobe: 'p' }),
+      engine: () => engine,
+      ytdlp: async () => { calls.push('ytdlp'); throw new Error('stop') },
+      stream: async () => { calls.push('ffmpeg-stream'); throw new Error('stop') }
+    })
+    queues.push(q)
+    return q
+  }
+  const OK = { remuxEngine: 'ffmpeg', ffmpeg: 'ok', ffprobe: 'ok', detail: null, checkedAt: 1 }
+  const q1 = mk('js', OK)
+  const a = q1.add(req('/tsreal/h264/index.m3u8'))
+  await finished(q1, a.id)
+  const q2 = mk('ffmpeg', BLOCKED)
+  const b = q2.add(req('/tsreal/h264/index.m3u8'))
+  await finished(q2, b.id)
+  const q3 = mk('auto', BLOCKED)
+  const c = q3.add(req('/tsreal/h264/index.m3u8'))
+  await finished(q3, c.id)
+  assert.deepEqual(calls, ['ytdlp', 'ffmpeg-stream', 'ytdlp'])
 })

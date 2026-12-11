@@ -169,6 +169,22 @@ window.addEventListener('load', async () => {
 });
 </script>`),
   },
+  // UI testi: real TS (H.264+AAC), segmentlar sekin keladi (pauza/davom/bekor uchun)
+  '/page-tsreal.html': {
+    headers: SET_COOKIE,
+    body: page('tsreal', `<h1>tsreal</h1><script>
+window.addEventListener('load', async () => {
+  const q = new URLSearchParams(location.search); const v = q.get('v') || 'h264'; const st = q.get('s') || '6000';
+  try { await (await fetch('/tsreal/' + v + '/index.m3u8?step=' + st)).text(); } catch (e) {}
+  document.title = 'tsreal-done';
+});
+</script>`),
+  },
+  '/page-drm.html': {
+    body: page('drm', `<h1>drm</h1><script>
+window.addEventListener('load', async () => { try { await (await fetch('/hls-drm/master.m3u8')).text(); } catch (e) {} });
+</script>`),
+  },
   '/page-dynamic.html': {
     body: page('dynamic', `<h1>dynamic</h1><script>
 setTimeout(() => {
@@ -253,14 +269,16 @@ function mainHandler(req, res) {
     if (p === '/ytdlp/index.m3u8') {
       const l = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0'];
       const d = url.searchParams.get('delay');
-      for (let i = 0; i < 4; i++) l.push('#EXTINF:4.0,', `seg${i}.ts${d ? `?delay=${d}` : ''}`);
+      const n = Math.min(40, Number(url.searchParams.get('n')) || 4);
+      for (let i = 0; i < n; i++) l.push('#EXTINF:4.0,', `seg${i}.ts${d ? `?delay=${d}` : ''}`);
       l.push('#EXT-X-ENDLIST', '');
       return send(res, 200, MIME_M3U8, l.join('\n'));
     }
-    const sm = /^\/ytdlp\/seg([0-3])\.ts$/.exec(p);
+    const sm = /^\/ytdlp\/seg(\d+)\.ts$/.exec(p);
     if (sm) {
       const delay = Number(url.searchParams.get('delay')) || 0;
-      const body = patternBuffer(Number(sm[1]) * 40000, Number(sm[1]) * 40000 + 39999);
+      const si = Number(sm[1]) % 4; // n > 4 bo'lsa naqsh takrorlanadi
+      const body = patternBuffer(si * 40000, si * 40000 + 39999);
       const send2 = () => send(res, 200, 'video/mp2t', body);
       return delay ? setTimeout(send2, delay) : send2();
     }
@@ -273,11 +291,15 @@ function mainHandler(req, res) {
     if (!hasCookie(req)) return forbidden(res, 'cookie required');
     if (tr[2] === 'index.m3u8') {
       const l = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:0'];
-      for (let i = 0; i < 4; i++) l.push('#EXTINF:1.0,', `seg${i}.ts`);
+      // ?step=ms — i-segment i*step ms kechikadi (pauza/davom ettirish testlari)
+      const step = Number(url.searchParams.get('step')) || 0;
+      for (let i = 0; i < 4; i++) l.push('#EXTINF:1.0,', `seg${i}.ts${step ? `?delay=${i * step}` : ''}`);
       l.push('#EXT-X-ENDLIST', '');
       return send(res, 200, MIME_M3U8, l.join('\n'));
     }
-    return send(res, 200, 'video/mp2t', tsSegments(tr[1])[Number(tr[3])]);
+    const seg = tsSegments(tr[1])[Number(tr[3])];
+    const dl = Number(url.searchParams.get('delay')) || 0;
+    return dl ? setTimeout(() => send(res, 200, 'video/mp2t', seg), dl) : send(res, 200, 'video/mp2t', seg);
   }
 
   if (p.startsWith('/hls/')) {
