@@ -7,6 +7,7 @@ import { app } from 'electron'
 import { ErrorCode, OqimError } from '../../shared/errors'
 import type { BinaryProgressEvent } from '../../shared/download'
 import type { Bins } from '../download/types'
+import { probeEngine } from './probe'
 import { downloadRanged, isAbort, mapError, removePartial } from '../download/ranged'
 
 type OnProgress = (e: BinaryProgressEvent) => void
@@ -185,10 +186,10 @@ async function ensureYtdlp(dir: string, bins: Bins, onProgress: OnProgress | und
 async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | undefined, signal: AbortSignal): Promise<void> {
   if ((await exists(bins.ffmpeg)) && (await exists(bins.ffprobe))) {
     onProgress?.({ name: 'ffmpeg', phase: 'verify', received: 0, total: null })
-    const a = await verifyBinary(bins.ffmpeg, ['-version'])
-    onProgress?.({ name: 'ffprobe', phase: 'verify', received: 0, total: null })
-    const b = await verifyBinary(bins.ffprobe, ['-version'])
-    if (a && b) return
+    // Ishlamasa ('blocked', masalan Application Control) fayllar o'chirilmaydi va qayta yuklanmaydi:
+    // natija engine.json ga yoziladi va zaxira rejim (yt-dlp + JS remux) ishlatiladi.
+    await probeEngine({ ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe })
+    return
   }
   await rmBin(bins.ffmpeg)
   await rmBin(bins.ffprobe)
@@ -222,9 +223,8 @@ async function ensureFfmpeg(dir: string, bins: Bins, onProgress: OnProgress | un
       }
       onProgress?.({ name, phase: 'extract', received: 1, total: 1 })
     }
-    if (!(await verifyBinary(bins.ffmpeg, ['-version'], FRESH_TIMEOUT_MS)) || !(await verifyBinary(bins.ffprobe, ['-version'], FRESH_TIMEOUT_MS))) {
-      throw new OqimError(ErrorCode.FFMPEG_FAIL, 'Extracted ffmpeg/ffprobe do not run')
-    }
+    // Yangi yuklangan ffmpeg ishlamasa xato emas: zaxira rejimga o'tiladi (engine.json)
+    await probeEngine({ ffmpeg: bins.ffmpeg, ffprobe: bins.ffprobe }, { timeoutMs: FRESH_TIMEOUT_MS })
   } catch (e) {
     await rmBin(bins.ffmpeg).catch(() => undefined)
     await rmBin(bins.ffprobe).catch(() => undefined)

@@ -38,4 +38,5 @@ export function registerDownloadIpc(queue: DownloadQueue, target: () => WebConte
   }
   queue.on('progress', forward('download:progress'))
   queue.on('binaries', forward('download:binaries'))
+  queue.on('engine', forward('engine:info'))
 }

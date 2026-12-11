@@ -1,0 +1,115 @@
+// E2E: ffmpeg HAQIQATAN bloklangan (Application Control), yt-dlp ishlaydi → zaxira rejim.
+// node test/e2e-fallback.mjs  (avval `npm run build`). OQIM_TEST_BINDIR — yt-dlp.exe + bloklangan ffmpeg/ffprobe turgan papka.
+import { spawn } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import assert from 'node:assert/strict'
+import { startServers } from './server.mjs'
+
+const root = resolve(fileURLToPath(import.meta.url), '../..')
+const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
+const BIN = process.env.OQIM_TEST_BINDIR || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin'
+const CDP = 9335
+const M = 'http://127.0.0.1:8101'
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
+if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
+
+async function evalAt(wsUrl, expression) {
+  const ws = new WebSocket(wsUrl)
+  await new Promise((r, j) => ((ws.onopen = r), (ws.onerror = j)))
+  const res = await new Promise((resolve) => {
+    ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id === 1) resolve(d) }
+    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
+  })
+  ws.close()
+  if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? 'eval error')
+  return res.result?.result?.value
+}
+const chrome = async (expr) => {
+  const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('index.html'))
+  return evalAt(t.webSocketDebuggerUrl, expr)
+}
+async function waitFor(fn, ms = 60000) {
+  const end = Date.now() + ms
+  let last
+  while (Date.now() < end) { try { last = await fn(); if (last) return last } catch (e) { last = e } await sleep(300) }
+  throw new Error('timeout; last=' + (last instanceof Error ? last.message : JSON.stringify(last)))
+}
+
+const servers = await startServers()
+const userData = mkdtempSync(join(tmpdir(), 'oqim-e2efb-'))
+const out = join(userData, 'out')
+mkdirSync(out, { recursive: true })
+writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: out, fileTemplate: '{sarlavha}' }))
+const app = spawn(electron, [root, `--remote-debugging-port=${CDP}`, `--user-data-dir=${userData}`], {
+  env: { ...process.env, OQIM_BIN_DIR: BIN },
+  stdio: 'ignore'
+})
+let failed = 0
+const results = []
+async function test(name, fn) {
+  try { await fn(); results.push(`PASS  ${name}`) } catch (e) { failed++; results.push(`FAIL  ${name}\n      ${e.message}`) }
+}
+const add = (path, title) => chrome(`window.oqim.downloadAdd(${JSON.stringify({ tabId: 1, source: 'net', url: M + path, headers: { cookie: 'sid=oqim123' }, kind: 'hls', quality: null, title, pageUrl: M + '/' })}).then(t => t.id)`)
+const task = (id) => chrome(`window.oqim.downloadList().then(l => l.find(t => t.id === ${JSON.stringify(id)}))`)
+// birinchi yt-dlp ishga tushishi (sovuq start, antivirus skaneri) uzoq davom etishi mumkin
+const finished = (id) => waitFor(async () => { const t = await task(id); return t && ['done', 'failed', 'cancelled'].includes(t.status) && t }, 180000)
+
+try {
+  await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.includes('index.html')), 30000)
+
+  await test('1. ishga tushganda ffmpeg HAQIQATAN bloklangani aniqlanadi → remuxEngine=js, engine.json yoziladi', async () => {
+    const info = await waitFor(() => chrome('window.oqim.engineInfo()'), 40000)
+    assert.equal(info.remuxEngine, 'js', JSON.stringify(info))
+    assert.equal(info.ffmpeg, 'blocked')
+    assert.ok(info.detail)
+    const file = join(userData, 'engine.json')
+    assert.ok(existsSync(file), 'engine.json yo‘q')
+    assert.equal(JSON.parse(readFileSync(file, 'utf8')).remuxEngine, 'js')
+  })
+
+  await test('2. HLS (H.264+AAC) zaxira yo‘l bilan haqiqiy mp4 bo‘ladi', async () => {
+    const id = await add('/tsreal/h264/index.m3u8', 'h264klip')
+    const t = await finished(id)
+    assert.equal(t.status, 'done', `${t.errorCode} ${t.errorDetail}`)
+    assert.ok(t.outputPath.endsWith('.mp4'), t.outputPath)
+    assert.ok(t.warnings.includes('REMUX_JS_FALLBACK'))
+    const head = readFileSync(t.outputPath).subarray(4, 8).toString('latin1')
+    assert.equal(head, 'ftyp')
+  })
+
+  await test('3. HLS (HEVC) .ts bo‘lib qoladi, UNSUPPORTED_CODEC', async () => {
+    const id = await add('/tsreal/hevc/index.m3u8', 'hevcklip')
+    const t = await finished(id)
+    assert.equal(t.status, 'done', `${t.errorCode} ${t.errorDetail}`)
+    assert.ok(t.outputPath.endsWith('.ts'), t.outputPath)
+    assert.ok(t.warnings.includes('UNSUPPORTED_CODEC'))
+    assert.equal(readFileSync(t.outputPath)[0], 0x47)
+  })
+
+  await test('4. UI: banner va "Telegram uchun mp4 emas" belgisi', async () => {
+    await chrome(`[...document.querySelectorAll('button')].find(b => b.textContent.includes('⇩'))?.click()`)
+    const text = await waitFor(async () => {
+      const s = await chrome('document.body.innerText')
+      return s.includes('zaxira') && s.includes('Telegram') && s
+    }, 15000)
+    assert.ok(/ffmpeg ishlamaydi/i.test(text), text.slice(0, 300))
+  })
+
+  await test('5. buzilgan HLS → BAD_OUTPUT', async () => {
+    const id = await add('/tsreal/broken/index.m3u8', 'buzuq')
+    const t = await finished(id)
+    assert.equal(t.status, 'failed')
+    assert.equal(t.errorCode, 'BAD_OUTPUT', t.errorDetail)
+  })
+} finally {
+  console.log('\n' + results.join('\n'))
+  console.log(failed ? `\n${failed} ta test yiqildi` : '\nhammasi o‘tdi')
+  app.kill()
+  await servers.stop()
+  await sleep(800)
+  try { rmSync(userData, { recursive: true, force: true }) } catch { /* ignore */ }
+  process.exit(failed ? 1 : 0)
+}

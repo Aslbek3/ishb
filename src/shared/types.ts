@@ -43,7 +43,13 @@ export interface ShellState {
   lang: Lang
 }
 
-import type { BinaryProgressEvent, DownloadAddRequest, DownloadProgressEvent, DownloadTask } from './download'
+import type {
+  BinaryProgressEvent,
+  DownloadAddRequest,
+  DownloadProgressEvent,
+  DownloadTask,
+  EngineInfo
+} from './download'
 
 export type TranslateLang = 'uz' | 'ru' | 'en'
 
@@ -63,6 +69,9 @@ export interface OqimApi {
   removeBookmark(id: string): void
   openBookmark(url: string): void
   setBookmarksBar(open: boolean): void
+  setDownloadsBar(open: boolean): void
+  engineInfo(): Promise<EngineInfo | null>
+  onEngine(cb: (e: EngineInfo | null) => void): () => void
   downloadAdd(req: DownloadAddRequest): Promise<DownloadTask>
   downloadList(): Promise<DownloadTask[]>
   downloadPause(id: string): Promise<void>
@@ -75,3 +84,4 @@ export interface OqimApi {
 export const TABS_HEIGHT = 36
 export const TOOLBAR_HEIGHT = 44
 export const BOOKMARKS_HEIGHT = 32
+export const DOWNLOADS_HEIGHT = 150

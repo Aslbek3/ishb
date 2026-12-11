@@ -2,7 +2,8 @@ import { app, BaseWindow, WebContentsView, ipcMain, session, webContents } from 
 import { CaptureService } from '../capture'
 import { DownloadQueue } from '../download/queue'
 import { registerDownloadIpc } from '../download/ipc'
-import { ensureBinaries } from '../bin/manage'
+import { binariesReady, binPaths, ensureBinaries } from '../bin/manage'
+import { probeEngine, readEngineInfo } from '../bin/probe'
 import { installWebRequest } from '../webRequest'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -12,6 +13,7 @@ import { TabManager } from './tabs'
 import { buildChromeUserAgent } from '../ua'
 import {
   BOOKMARKS_HEIGHT,
+  DOWNLOADS_HEIGHT,
   DEFAULT_SETTINGS,
   TABS_HEIGHT,
   TOOLBAR_HEIGHT,
@@ -42,7 +44,9 @@ export function createShell(): BaseWindow {
   chrome.webContents.on('will-navigate', (e) => e.preventDefault())
 
   let barOpen = false
-  const chromeHeight = (): number => TABS_HEIGHT + TOOLBAR_HEIGHT + (barOpen ? BOOKMARKS_HEIGHT : 0)
+  let downloadsOpen = false
+  const chromeHeight = (): number =>
+    TABS_HEIGHT + TOOLBAR_HEIGHT + (barOpen ? BOOKMARKS_HEIGHT : 0) + (downloadsOpen ? DOWNLOADS_HEIGHT : 0)
 
   const layoutChrome = (): void => {
     const { width } = win.getContentBounds()
@@ -116,6 +120,17 @@ export function createShell(): BaseWindow {
   ipcMain.on('ui:bookmarks-bar', (_e, open: boolean) => {
     barOpen = !!open
     layoutChrome()
+  })
+  ipcMain.on('ui:downloads-bar', (_e, open: boolean) => {
+    downloadsOpen = !!open
+    layoutChrome()
+  })
+  ipcMain.handle('engine:get', () => readEngineInfo())
+  // Ishga tushganda ffmpeg/ffprobe ishlashini tekshiramiz (binarlar bor bo'lsa); natija engine.json da
+  void binariesReady().then(async (ready) => {
+    if (!ready) return
+    const info = await probeEngine(binPaths())
+    if (!chrome.webContents.isDestroyed()) chrome.webContents.send('engine:info', info)
   })
   ipcMain.handle('settings:get', () => settings.get())
   ipcMain.handle('history:get', () => history.get())

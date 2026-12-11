@@ -14,11 +14,12 @@
     "lint": "eslint .",
     "build": "npm run typecheck && electron-vite build",
     "build:win": "npm run build && electron-builder --win --x64",
-    "test": "node --test test/unit/ test/download.test.mjs",
-    "test:e2e": "npm run build && node test/e2e.mjs"
+    "test": "node --test --test-concurrency=1 test/unit/ test/download.test.mjs test/remux.test.mjs test/engine.test.mjs test/fallback.test.mjs",
+    "test:e2e": "npm run build && node test/e2e.mjs && node test/e2e-fallback.mjs"
   },
   "dependencies": {
-    "@electron-toolkit/utils": "^4.0.0"
+    "@electron-toolkit/utils": "^4.0.0",
+    "mux.js": "^6.3.0"
   },
   "devDependencies": {
     "@electron-toolkit/tsconfig": "^2.0.0",

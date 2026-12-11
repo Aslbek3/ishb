@@ -2,17 +2,23 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { rename, rm } from 'node:fs/promises'
 import { ErrorCode, OqimError } from '../../shared/errors'
 import {
   DOWNLOAD_MAX_ACTIVE,
   type BinaryProgressEvent,
   type DownloadAddRequest,
   type DownloadProgressEvent,
-  type DownloadTask
+  type DownloadTask,
+  type EngineInfo
 } from '../../shared/download'
 import type { Settings } from '../../shared/types'
 import { runFileJob } from './fileJob'
 import { runStreamJob } from './streamJob'
+import { runYtdlpNative } from './ytdlpJob'
+import { remuxHlsTs } from './remuxJs'
+import { assertValidOutput, sniffContainer } from './validate'
+import { readEngineInfo } from '../bin/probe'
 import { buildOutputPath, ensureFreeSpace, finalizeMedia } from './finalize'
 import { isAbort, mapError, removePartial } from './ranged'
 import type { Bins, ProgressInfo } from './types'
@@ -27,6 +33,9 @@ export interface QueueDeps {
   refreshContext?: (task: DownloadTask) => Promise<{ url: string; headers: Record<string, string> } | null>
   /** Testlar uchun almashtiriladi (standart: haqiqiy ffmpeg) */
   finalize?: typeof finalizeMedia
+  /** ffmpeg holati (engine.json); null bo'lsa ffmpeg deb hisoblanadi */
+  engine?: () => EngineInfo | null
+  ytdlp?: typeof runYtdlpNative
   stream?: typeof runStreamJob
 }
 
@@ -51,6 +60,7 @@ export class DownloadQueue extends EventEmitter {
       const list = JSON.parse(readFileSync(this.deps.file, 'utf8')) as DownloadTask[]
       for (const t of list) {
         if (t.status === 'active') t.status = 'paused'
+        t.warnings ??= []
         this.tasks.set(t.id, t)
       }
     } catch {
@@ -91,6 +101,7 @@ export class DownloadQueue extends EventEmitter {
       speed: 0,
       errorCode: null,
       errorDetail: null,
+      warnings: [],
       createdAt: now,
       updatedAt: now
     }
@@ -178,14 +189,24 @@ export class DownloadQueue extends EventEmitter {
       if (r.ac.signal.aborted) throw new DOMException('aborted', 'AbortError')
       mkdirSync(dirname(task.outputPath), { recursive: true })
       if (task.contentLength) await ensureFreeSpace(dirname(task.outputPath), task.contentLength * 2)
+      // ffmpeg bloklangan bo'lsa (engine.json) zaxira rejim: yt-dlp native + JS remux
+      const info = (this.deps.engine ?? readEngineInfo)()
+      this.emit('engine', info)
+      const useJs = info?.remuxEngine === 'js'
       if (task.kind === 'file') {
         await runFileJob({ task, partPath: part, signal: r.ac.signal, onProgress, refreshContext: this.deps.refreshContext })
+        task.progress = 1
+        task.speed = 0
+        if (useJs) await this.finalizeJs(task, part, r.ac.signal)
+        else await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
+      } else if (useJs) {
+        await this.streamJs(task, bins, onProgress, r.ac.signal)
       } else {
         await (this.deps.stream ?? runStreamJob)({ task, bins, outPath: part, signal: r.ac.signal, onProgress })
+        task.progress = 1
+        task.speed = 0
+        await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
       }
-      task.progress = 1
-      task.speed = 0
-      await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
       task.status = 'done'
       task.progress = 1
     } catch (raw) {
@@ -214,6 +235,63 @@ export class DownloadQueue extends EventEmitter {
     }
   }
 
+  private warn(task: DownloadTask, code: ErrorCode): void {
+    if (!task.warnings.includes(code)) task.warnings.push(code)
+  }
+
+  /** ffmpeg'siz yakunlash (fayl yuklash): konteynerni aniqlab, tekshirib, tegishli kengaytma bilan saqlaydi. */
+  private async finalizeJs(task: DownloadTask, part: string, signal: AbortSignal): Promise<void> {
+    this.warn(task, ErrorCode.REMUX_JS_FALLBACK)
+    const kind = await sniffContainer(part)
+    const base = task.outputPath.replace(/\.mp4$/i, '')
+    let final = task.outputPath
+    if (kind === 'ts') {
+      const res = await remuxHlsTs({ inputTs: part, outMp4: task.outputPath, signal })
+      final = res.outPath
+      if (res.warning) this.warn(task, ErrorCode.UNSUPPORTED_CODEC)
+    } else if (kind === 'webm') {
+      final = `${base}.webm`
+      await rename(part, final)
+    } else if (kind === 'mp4') {
+      await rename(part, final)
+    } else {
+      await rm(part, { force: true })
+      throw new OqimError(ErrorCode.BAD_OUTPUT, 'noma‘lum konteyner')
+    }
+    task.outputPath = final
+    try {
+      await assertValidOutput(final)
+    } catch (e) {
+      await rm(final, { force: true })
+      throw e
+    }
+  }
+
+  /** HLS/DASH: yt-dlp native yuklagich → JS remux (H.264+AAC bo'lsa mp4, aks holda .ts). */
+  private async streamJs(task: DownloadTask, bins: Bins, onProgress: (p: ProgressInfo) => void, signal: AbortSignal): Promise<void> {
+    this.warn(task, ErrorCode.REMUX_JS_FALLBACK)
+    const outBase = task.outputPath.replace(/\.mp4$/i, '') + '.raw'
+    const got = await (this.deps.ytdlp ?? runYtdlpNative)({ task, bins, outBase, signal, onProgress })
+    task.progress = 1
+    task.speed = 0
+    let final = task.outputPath
+    if (task.kind === 'hls' || got.ext === 'ts') {
+      const res = await remuxHlsTs({ inputTs: got.file, outMp4: task.outputPath, signal })
+      final = res.outPath
+      if (res.warning) this.warn(task, ErrorCode.UNSUPPORTED_CODEC)
+    } else {
+      // DASH: yt-dlp bitta birlashgan fMP4 fayl qoldiradi (init + segmentlar)
+      await rename(got.file, final)
+    }
+    task.outputPath = final
+    try {
+      await assertValidOutput(final)
+    } catch (e) {
+      await rm(final, { force: true })
+      throw e
+    }
+  }
+
   private changed(t: DownloadTask, force = false): void {
     const now = Date.now()
     t.updatedAt = now
@@ -227,7 +305,8 @@ export class DownloadQueue extends EventEmitter {
         totalBytes: t.totalBytes,
         speed: t.speed,
         errorCode: t.errorCode,
-        outputPath: t.outputPath
+        outputPath: t.outputPath,
+        warnings: t.warnings
       }
       this.emit('progress', ev)
     }

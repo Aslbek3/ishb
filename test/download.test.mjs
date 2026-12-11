@@ -3,7 +3,7 @@
 import test, { before, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { createReadStream, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
@@ -17,13 +17,15 @@ const M = 'http://127.0.0.1:8101'
 const SIZE = 6_000_000
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-let servers, work, DownloadQueue, ErrorCode
+let servers, work, build, DownloadQueue, ErrorCode
 const queues = []
 
 before(async () => {
   work = mkdtempSync(join(tmpdir(), 'oqim-dl-'))
   // TS manbalarni (electron'siz) CommonJS'ga o'giramiz
-  const outDir = join(work, 'js')
+  // node_modules (mux.js) topilishi uchun loyiha ichida quriladi
+  const outDir = (build = join(root, '.test-build', `dl-${process.pid}`))
+  mkdirSync(outDir, { recursive: true })
   const program = ts.createProgram([join(root, 'src/main/download/queue.ts'), join(root, 'src/shared/errors.ts')], {
     module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, outDir, rootDir: join(root, 'src'),
     skipLibCheck: true, noEmitOnError: false, types: ['node'], esModuleInterop: true
@@ -39,6 +41,7 @@ after(async () => {
   await sleep(500)
   await servers.stop()
   rmSync(work, { recursive: true, force: true })
+  rmSync(build, { recursive: true, force: true })
 })
 
 let n = 0

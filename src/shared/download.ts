@@ -41,6 +41,8 @@ export interface DownloadTask extends Required<Omit<DownloadAddRequest, 'pageUrl
   speed: number
   errorCode: ErrorCode | null
   errorDetail: string | null
+  /** Ogohlantirishlar (REMUX_JS_FALLBACK, UNSUPPORTED_CODEC) — xato emas */
+  warnings: ErrorCode[]
   createdAt: number
   updatedAt: number
 }
@@ -54,6 +56,7 @@ export interface DownloadProgressEvent {
   speed: number
   errorCode: ErrorCode | null
   outputPath: string
+  warnings: ErrorCode[]
 }
 
 export interface BinaryProgressEvent {
@@ -65,3 +68,16 @@ export interface BinaryProgressEvent {
 
 export const DOWNLOAD_MAX_ACTIVE = 3
 export const DOWNLOAD_CONNECTIONS = 16
+
+export type EngineState = 'ok' | 'blocked' | 'missing'
+
+/** ffmpeg/ffprobe tekshiruvi natijasi (userData/engine.json). */
+export interface EngineInfo {
+  /** 'ffmpeg' — odatiy yo'l; 'js' — zaxira (yt-dlp native + mux.js) */
+  remuxEngine: 'ffmpeg' | 'js'
+  ffmpeg: EngineState
+  ffprobe: EngineState
+  /** Xato matni (bloklangan bo'lsa OS xabari) */
+  detail: string | null
+  checkedAt: number
+}

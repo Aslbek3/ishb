@@ -2,6 +2,7 @@
 // MAIN 127.0.0.1:8101, OTHER 127.0.0.1:8102 (cross-origin iframe host).
 import http from 'node:http';
 import { fileURLToPath } from 'node:url';
+import { generateBrokenTs, generateTs, makeFragmentedMp4Parts } from './tsgen.mjs';
 
 const MAIN_PORT = 8101;
 const OTHER_PORT = 8102;
@@ -80,6 +81,46 @@ function patternMedia(req, res) {
     if (delay) setTimeout(pump, delay); else setImmediate(pump);
   };
   pump();
+}
+
+/** Tayyor buferni Range qo'llab-quvvatlagan holda beradi. */
+function bufMedia(req, res, type, buf) {
+  const size = buf.length;
+  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-store' };
+  const m = /^bytes=(\d*)-(\d*)$/.exec((req.headers.range || '').trim());
+  if (m && (m[1] !== '' || m[2] !== '')) {
+    const start = m[1] === '' ? Math.max(0, size - Number(m[2])) : Number(m[1]);
+    const end = m[1] === '' || m[2] === '' ? size - 1 : Math.min(Number(m[2]), size - 1);
+    if (start >= size || start > end) { res.writeHead(416, { ...base, 'Content-Range': `bytes */${size}` }); return res.end(); }
+    res.writeHead(206, { ...base, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    return res.end(buf.subarray(start, end + 1));
+  }
+  res.writeHead(200, { ...base, 'Content-Length': size });
+  return res.end(buf);
+}
+
+// Haqiqiy (sintetik, lekin tuzilishi to'g'ri) media: ffmpeg'siz remux testlari uchun
+const REAL = {};
+function realTs(variant) {
+  if (!REAL[variant]) {
+    REAL[variant] =
+      variant === 'h264' ? generateTs({ seconds: 4 })
+      : variant === 'hevc' ? generateTs({ seconds: 4, videoCodec: 'hevc' })
+      : generateBrokenTs(60000);
+  }
+  return REAL[variant];
+}
+function tsSegments(variant) {
+  const buf = realTs(variant);
+  const per = Math.ceil(buf.length / 4 / 188) * 188;
+  return [0, 1, 2, 3].map((i) => buf.subarray(i * per, Math.min(buf.length, (i + 1) * per)));
+}
+function realMp4() {
+  if (!REAL.mp4) {
+    const { init, segments } = makeFragmentedMp4Parts({ seconds: 3 });
+    REAL.mp4 = Buffer.concat([init, ...segments]);
+  }
+  return REAL.mp4;
 }
 
 const page = (title, body) =>
@@ -205,6 +246,39 @@ function mainHandler(req, res) {
 
   if (p === '/hls-drm/master.m3u8') return send(res, 200, MIME_M3U8, HLS_DRM);
   if (p === '/hls-drm/seg0.ts' || p === '/hls-drm/seg1.ts') return media(req, res, 'video/mp2t', 30000);
+
+  // yt-dlp native HLS: media playlist, 4 x 40000 B segments (cookie required)
+  if (p.startsWith('/ytdlp/')) {
+    if (!hasCookie(req)) return forbidden(res, 'cookie required');
+    if (p === '/ytdlp/index.m3u8') {
+      const l = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:4', '#EXT-X-MEDIA-SEQUENCE:0'];
+      const d = url.searchParams.get('delay');
+      for (let i = 0; i < 4; i++) l.push('#EXTINF:4.0,', `seg${i}.ts${d ? `?delay=${d}` : ''}`);
+      l.push('#EXT-X-ENDLIST', '');
+      return send(res, 200, MIME_M3U8, l.join('\n'));
+    }
+    const sm = /^\/ytdlp\/seg([0-3])\.ts$/.exec(p);
+    if (sm) {
+      const delay = Number(url.searchParams.get('delay')) || 0;
+      const body = patternBuffer(Number(sm[1]) * 40000, Number(sm[1]) * 40000 + 39999);
+      const send2 = () => send(res, 200, 'video/mp2t', body);
+      return delay ? setTimeout(send2, delay) : send2();
+    }
+  }
+
+  // ffmpeg'siz remux testlari: /tsreal/<h264|hevc|broken>/index.m3u8 (cookie kerak), /realmp4/video.mp4
+  if (p === '/realmp4/video.mp4') return bufMedia(req, res, 'video/mp4', realMp4());
+  const tr = /^\/tsreal\/(h264|hevc|broken)\/(index\.m3u8|seg([0-3])\.ts)$/.exec(p);
+  if (tr) {
+    if (!hasCookie(req)) return forbidden(res, 'cookie required');
+    if (tr[2] === 'index.m3u8') {
+      const l = ['#EXTM3U', '#EXT-X-VERSION:3', '#EXT-X-TARGETDURATION:1', '#EXT-X-MEDIA-SEQUENCE:0'];
+      for (let i = 0; i < 4; i++) l.push('#EXTINF:1.0,', `seg${i}.ts`);
+      l.push('#EXT-X-ENDLIST', '');
+      return send(res, 200, MIME_M3U8, l.join('\n'));
+    }
+    return send(res, 200, 'video/mp2t', tsSegments(tr[1])[Number(tr[3])]);
+  }
 
   if (p.startsWith('/hls/')) {
     if (!hasCookie(req)) return forbidden(res, 'cookie required');
