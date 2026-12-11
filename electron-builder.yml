@@ -17,6 +17,12 @@ win:
   artifactName: Oqim-Setup-${version}.exe
 nsis:
   oneClick: false
+  # admin talab qilmaydi: %LOCALAPPDATA%\Programs\Oqim
+  perMachine: false
   allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Oqim
+  deleteAppDataOnUninstall: false
   artifactName: Oqim-Setup-${version}.exe
 # yt-dlp va ffmpeg bu yerga qo'shilmaydi — keyingi bosqichda userData'ga yuklanadi.

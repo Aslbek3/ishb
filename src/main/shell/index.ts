@@ -1,6 +1,6 @@
 import { app, BaseWindow, WebContentsView, dialog, ipcMain, net, protocol, session, shell, webContents, type WebContents } from 'electron'
 import { execFile } from 'node:child_process'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { buildOffer, buildRequest } from '../capture/offer'
 import { CaptureService } from '../capture'
@@ -77,7 +77,13 @@ export function createShell(): BaseWindow {
     if (!chrome.webContents.isDestroyed()) chrome.webContents.send('shell:state', state())
   }
 
-  const defaultDir = (): string => join(app.getPath('downloads'), 'Oqim')
+  // Standart papka: Videos\Oqim. Mavjud bo'lmasa yaratiladi (queue.add ham yuklashdan oldin yaratadi).
+  const defaultDir = (): string => join(app.getPath('videos'), 'Oqim')
+  try {
+    mkdirSync(defaultDir(), { recursive: true })
+  } catch {
+    /* disk/ruxsat: yuklash paytida xato ko'rsatiladi */
+  }
   let dirWarning: string | null = null
   // yuklash papkasi o'chib ketgan/ulanmagan bo'lsa: ogohlantirish va standart papkaga qaytish
   const checkDir = (): void => {
@@ -441,6 +447,8 @@ export function createShell(): BaseWindow {
 
   loadRenderer(chrome.webContents, 'chrome')
   layoutOverlays()
+  // Birinchi ochilishda "Diqqat" eslatmasi o'zi chiqadi. Faqat testlarda (OQIM_TEST=1) o'chiriladi; e2e uni alohida yoqib tekshiradi.
+  if (!settings.get().firstRunAck && process.env['OQIM_TEST'] !== '1') showModal({ kind: 'firstrun' })
 
   layoutChrome()
   tabs.create('https://www.google.com')

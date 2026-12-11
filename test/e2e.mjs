@@ -58,7 +58,7 @@ const servers = await startServers()
 M = servers.main
 const userData = mkdtempSync(join(tmpdir(), 'oqim-e2e-'))
 const app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
-  env: { ...process.env, OQIM_E2E: '1' },
+  env: { ...process.env, OQIM_E2E: '1', OQIM_TEST: '1' },
   stdio: 'ignore'
 })
 let failed = 0

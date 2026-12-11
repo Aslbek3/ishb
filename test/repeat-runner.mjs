@@ -1,9 +1,10 @@
 // `npm run test:repeat`: bir marta build → out/ ni test/.run/out ga nusxalash → barcha takrorlar FAQAT nusxadan ishlaydi.
 // Yurgizish davomida (20+ daqiqa) qayta build/dev o'zgarishlari natijani buzmaydi.
 import { spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { clearProbeCache } from './helpers.mjs'
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const run = join(root, 'test', '.run')
@@ -26,14 +27,22 @@ if (!existsSync(join(run, 'out', 'main', 'index.js'))) {
 }
 console.log(`[test:repeat] ishchi nusxa: ${run}`)
 
-const env = { ...process.env, OQIM_APP_DIR: run }
+// kesh va hisob fayli yurgizish boshida tozalanadi (artefaktlar esa O'CHIRILMAYDI: har yiqilish vaqt tamg'asi bilan qoladi)
+clearProbeCache()
+const summaryFile = join(run, 'summary.jsonl')
+rmSync(summaryFile, { force: true })
+const env = { ...process.env, OQIM_APP_DIR: run, OQIM_REPEAT_SUMMARY_FILE: summaryFile }
 let bad = 0
-let skipped = 0
-for (const script of ['test/e2e-fallback.mjs', 'test/fallback.test.mjs']) {
+for (const script of ['test/e2e-fallback.mjs', 'test/e2e-probe.mjs', 'test/fallback.test.mjs']) {
   console.log(`\n[test:repeat] ${script} --repeat ${N}`)
   const r = spawnSync(process.execPath, [join(root, script), '--repeat', N], { cwd: root, env, stdio: 'inherit' })
-  if (r.status === 3) skipped++
-  else if (r.status !== 0) bad++
+  if (r.status !== 0) bad++
 }
-console.log(bad ? '\n[test:repeat] YIQILISH BOR' : skipped ? '\n[test:repeat] o‘tkazib yuborilganlar bor (shart bajarilmadi) — to‘liq natija emas' : '\n[test:repeat] hammasi o‘tdi')
-process.exit(bad ? 1 : skipped ? 3 : 0)
+let rows = []
+try {
+  rows = readFileSync(summaryFile, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l))
+} catch { /* hisob yo'q */ }
+console.log('\n[test:repeat] XULOSA')
+for (const x of rows) console.log(`  ${x.name.padEnd(20)} ${x.pass}/${x.n} o‘tdi, ${x.skipped} ta o‘tkazib yuborildi, ${x.failed} yiqildi${x.failed ? ' (takrorlar: ' + x.fails.join(', ') + ')' : ''}`)
+console.log(bad ? '\n[test:repeat] YIQILISH BOR' : '\n[test:repeat] yiqilish yo‘q' + (rows.some((x) => x.skipped) ? ' (o‘tkazib yuborilganlar yuqorida ko‘rinadi)' : ''))
+process.exit(bad ? 1 : 0)

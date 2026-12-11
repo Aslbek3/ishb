@@ -42,16 +42,16 @@ jobs:
       - name: build
         run: npm run build
 
-      - name: e2e (capture, fallback, UI, yt-dlp)
+      - name: e2e (capture, yt-dlp, ffmpeg probe)
         run: |
           fail=0
-          for f in test/e2e.mjs test/e2e-fallback.mjs test/e2e-ui.mjs test/e2e-ytdlp.mjs; do
+          for f in test/e2e.mjs test/e2e-ytdlp.mjs test/e2e-probe.mjs; do
             echo "::group::$f"
             # bash -e: nolga teng bo'lmagan kod skriptni to'xtatmasligi uchun
             node "$f" && code=0 || code=$?
             echo "::endgroup::"
             if [ $code -eq 3 ]; then
-              echo "::notice title=$f o'tkazib yuborildi::bloklangan ffmpeg sharti bu yerda yo'q (fallback-only jobida taqlid qilinadi)"
+              echo "::notice title=$f o'tkazib yuborildi::OS ffmpeg'ni bloklamayapti (CI'da odatiy holat) — blokni aniqlash tekshirilmadi"
             elif [ $code -ne 0 ]; then
               echo "::error title=$f yiqildi::chiqish kodi $code"
               fail=1
@@ -78,13 +78,11 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # Bloklangan ffmpeg muhitini taqlid qiladi: engineMode=js + engine.json "blocked". OS bloki CI'da yo'q,
-  # shuning uchun zaxira yo'l (yt-dlp native + mux.js) ffmpeg o'rnatilgan mashinada ham sinaladi.
+  # e2e-fallback va e2e-ui OS holatiga tayanmaydi: engineMode=js majburlanadi (bloklangan muhit taqlidi).
+  # Zaxira yo'l (yt-dlp native + mux.js) ffmpeg o'rnatilgan mashinada ham sinaladi.
   fallback-only:
     runs-on: windows-latest
     timeout-minutes: 40
-    env:
-      OQIM_SIMULATE_BLOCKED: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-tools

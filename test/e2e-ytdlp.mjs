@@ -61,7 +61,7 @@ const out = join(userData, 'out')
 mkdirSync(out, { recursive: true })
 writeFileSync(join(userData, 'settings.json'), JSON.stringify({ lang: 'uz', downloadDir: out, fileTemplate: '{sarlavha}', firstRunAck: true }))
 const app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
-  env: { ...process.env, OQIM_BIN_DIR: BIN, OQIM_E2E: '1' },
+  env: { ...process.env, OQIM_BIN_DIR: BIN, OQIM_E2E: '1', OQIM_TEST: '1' },
   stdio: 'ignore'
 })
 let failed = 0

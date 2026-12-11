@@ -2,13 +2,14 @@
 // overlay → sifat oynasi → yuklash → indikator → pauza → davom → bekor → tarix → pleyer, sozlamalar, DRM, birinchi ochilish.
 // ffmpeg bloklangan muhit uchun: OQIM_TEST_BINDIR (yt-dlp.exe + ffmpeg/ffprobe) — zaxira rejim ishlatiladi.
 import { spawn } from 'node:child_process'
+import { connect } from 'node:net'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
-import { cdpEval, requireBlockedFfmpeg, startWatchdog, stopWithin, testSettings, writeSimulatedEngine } from './helpers.mjs'
+import { cdpEval, startWatchdog, stopWithin, testSettings, writeSimulatedEngine } from './helpers.mjs'
 
 startWatchdog(25 * 60_000, 'e2e-ui')
 
@@ -21,7 +22,6 @@ const INSPECT = 9337
 let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
-requireBlockedFfmpeg(BIN)
 
 const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const targets = async () => (await fetch(`http://127.0.0.1:${CDP}/json`)).json()
@@ -68,14 +68,26 @@ let app
 const launch = () => {
   app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--inspect=${INSPECT}`, `--user-data-dir=${userData}`], {
     env: { ...process.env, OQIM_BIN_DIR: BIN, OQIM_E2E: '1' },
-    stdio: 'ignore'
+    stdio: ['ignore', 'ignore', 'pipe']
   })
+  let err = ''
+  app.stderr.on('data', (c) => { err = (err + c).slice(-1500) })
+  const me = app
+  app.once('exit', (code, sig) => { if (process.env.OQIM_E2E_DEBUG) console.log('[app exit]', code, sig, err.replace(/\s+/g, ' ').slice(-600)); void me })
 }
 const quit = async () => {
   // eski jarayon to'liq chiqmaguncha (debug porti va userData qulfi bo'shamaguncha) kutamiz
   const exited = new Promise((r) => app.once('exit', r))
   app.kill()
   await Promise.race([exited, sleep(15000)])
+  // debug portlari (CDP/inspect) haqiqatan bo'shaguncha kutamiz: aks holda yangi nusxa 'bind() ... only one usage' bilan chiqib ketadi
+  for (const port of [CDP, INSPECT]) {
+    for (let i = 0; i < 60; i++) {
+      const busy = await new Promise((r) => { const c = connect(port, '127.0.0.1'); c.once('connect', () => { c.destroy(); r(true) }); c.once('error', () => r(false)) })
+      if (!busy) break
+      await sleep(500)
+    }
+  }
   await sleep(1500)
 }
 let failed = 0
@@ -90,9 +102,12 @@ try {
   launch()
   await waitFor(async () => (await find(isPage('chrome'))) && (await targets()).length && (await mainEval('typeof __ui')) === 'function', 40000, 'ishga tushish')
 
-  await test('1. birinchi ochilishda eslatma o‘zi chiqmaydi', async () => {
-    await new Promise((r) => setTimeout(r, 1500))
-    assert.equal((await ui()).modalShown, false)
+  // OQIM_TEST bu skriptda QASDDAN qo'yilmaydi: haqiqiy birinchi ochilish xatti-harakati tekshiriladi
+  await test('1. birinchi ochilish: eslatma chiqadi, tasdiqlanadi va qayta chiqmaydi', async () => {
+    await waitFor(async () => (await ui()).modalShown && (await modal(text)).includes('Faqat yuklashga ruxsat berilgan'), 20000, 'eslatma')
+    assert.ok(await modal(click('[data-testid=firstrun-ok]')))
+    await waitFor(async () => !(await ui()).modalShown, 10000, 'yopilish')
+    assert.equal((await chrome('window.oqim.getSettings()')).firstRunAck, true)
   })
 
   await test('2. overlay tugmasi → sifat oynasi (ro‘yxat, Yuklash, Bekor); Bekor yopadi', async () => {
@@ -253,6 +268,7 @@ try {
   await test('12. qayta ochilganda eslatma ko‘rsatilmaydi', async () => {
     await sleep(2500)
     assert.equal((await ui()).modalShown, false)
+    assert.equal((await chrome('window.oqim.getSettings()')).firstRunAck, true)
   })
 
   await test('13. "Eslatmani qayta ko‘rsatish" sozlamalardan ochadi', async () => {

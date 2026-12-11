@@ -1,7 +1,7 @@
 // Umumiy test yordamchilari: holat kutish (vaqt emas), yiqilganda artefakt yozish, --repeat N.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, openSync, closeSync, readSync, readdirSync, statSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, openSync, closeSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
@@ -57,7 +57,7 @@ function head64(file) {
  * chiqish fayli (hamda .part/.raw fayllar) ning birinchi 64 bayti → test/.artifacts/<vaqt>-<nom>/
  */
 export async function dumpArtifacts(name, extra = {}) {
-  const dir = join(ARTIFACT_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}-${name.replace(/[^\w.-]+/g, '_').slice(0, 60)}`)
+  const dir = join(ARTIFACT_DIR, `${new Date().toISOString().replace(/[:.]/g, '-')}${process.env.OQIM_REPEAT_INDEX ? '-r' + process.env.OQIM_REPEAT_INDEX : ''}-${name.replace(/[^\w.-]+/g, '_').slice(0, 60)}`)
   mkdirSync(dir, { recursive: true })
   const task = ctx.task
   writeFileSync(join(dir, 'task.json'), JSON.stringify(task, null, 2))
@@ -115,7 +115,10 @@ export function makeWaitForState(get) {
   }
 }
 
-/** `node file.mjs --repeat N`: faylni N marta ketma-ket ishga tushiradi, N/N o'tishi shart. */
+/**
+ * `node file.mjs --repeat N`: faylni N marta ketma-ket ishga tushiradi. pass / fail / skip (kod 3) alohida sanaladi:
+ * skip umumiy natijani buzmaydi, lekin ko'rinadi. Yiqilish bo'lsa chiqish kodi 1.
+ */
 export function maybeRepeat(file) {
   const i = process.argv.indexOf('--repeat')
   if (i < 0 || process.env.OQIM_REPEAT_CHILD) return
@@ -124,21 +127,30 @@ export function maybeRepeat(file) {
   let pass = 0
   let skipped = 0
   const fails = []
+  clearProbeCache()
   for (let r = 1; r <= n; r++) {
-    const res = spawnSync(process.execPath, [file, ...args], { env: { ...process.env, OQIM_REPEAT_CHILD: '1' }, encoding: 'utf8', maxBuffer: 1 << 26 })
-    const ok = res.status === 0
-    // 3 — SHART BAJARILMADI (masalan OS ffmpeg'ni hozir bloklamayapti): yiqilish ham, o'tish ham emas
+    const res = spawnSync(process.execPath, [file, ...args], {
+      env: { ...process.env, OQIM_REPEAT_CHILD: '1', OQIM_REPEAT_INDEX: String(r) },
+      encoding: 'utf8',
+      maxBuffer: 1 << 26
+    })
     const skip = res.status === 3
-    console.log(`[repeat ${r}/${n}] ${skip ? 'SKIP (shart bajarilmadi)' : ok ? 'PASS' : 'FAIL'}`)
-    if (skip) skipped++
-    else if (ok) pass++
+    const ok = res.status === 0
+    console.log(`[repeat ${r}/${n}] ${skip ? 'SKIP' : ok ? 'PASS' : 'FAIL'}`)
+    if (skip) {
+      skipped++
+      console.log((res.stdout + res.stderr).split('\n').filter((l) => /SKIP/.test(l)).slice(0, 2).join('\n'))
+    } else if (ok) pass++
     else {
       fails.push(r)
-      console.log((res.stdout + res.stderr).split('\n').filter((l) => /FAIL|yiqildi|✖|Error/.test(l)).slice(0, 8).join('\n'))
+      console.log((res.stdout + res.stderr).split('\n').filter((l) => /FAIL|yiqildi|✖|Error|artefakt/.test(l)).slice(0, 10).join('\n'))
     }
   }
-  console.log(`\n${pass}/${n} o‘tdi${skipped ? `; ${skipped} ta o‘tkazib yuborildi (shart bajarilmadi)` : ''}${fails.length ? `; yiqilganlar: ${fails.join(', ')}` : ''}`)
-  process.exit(fails.length ? 1 : skipped ? 3 : 0)
+  const name = file.split(/[\\/]/).pop()
+  const line = `${pass}/${n} o‘tdi, ${skipped} ta o‘tkazib yuborildi, ${fails.length} yiqildi${fails.length ? ' (takrorlar: ' + fails.join(', ') + ')' : ''}`
+  console.log(`\n${line}`)
+  if (process.env.OQIM_REPEAT_SUMMARY_FILE) appendFileSync(process.env.OQIM_REPEAT_SUMMARY_FILE, JSON.stringify({ name, n, pass, skipped, failed: fails.length, fails }) + '\n')
+  process.exit(fails.length ? 1 : 0)
 }
 
 /**
@@ -187,31 +199,37 @@ export function startWatchdog(ms, name) {
 /** server.stop() osilib qolmasligi uchun. */
 export const stopWithin = (p, ms = 8000) => Promise.race([p, new Promise((r) => setTimeout(r, ms))])
 
-// ---------- bloklangan ffmpeg sharti ----------
-/** OQIM_SIMULATE_BLOCKED=1: bloklangan muhitni taqlid qiladi (CI'da OS bloki yo'q): engineMode=js + engine.json. */
-export const SIM_BLOCKED = process.env.OQIM_SIMULATE_BLOCKED === '1'
+// ---------- deterministik zaxira rejim ----------
+// e2e-fallback / e2e-ui OS holatiga TAYANMAYDI: engineMode='js' majburlanadi va engine.json 'bloklangan' deb yoziladi.
+// (Real blokni aniqlash alohida: test/e2e-probe.mjs.) userData har yurgizishda yangi vaqtinchalik papka, shuning uchun
+// oxirida rejimni tiklash faqat tekshiruv uchun (e2e-fallback oxirgi testi).
+export const testSettings = (extra = {}) => JSON.stringify({ lang: 'uz', fileTemplate: '{sarlavha}', engineMode: 'js', ...extra })
 
-/** Sozlamalar JSON'i; taqlid rejimida engineMode='js'. */
-export const testSettings = (extra = {}) => JSON.stringify({ lang: 'uz', fileTemplate: '{sarlavha}', ...(SIM_BLOCKED ? { engineMode: 'js' } : {}), ...extra })
-
-/** Taqlid rejimida userData/engine.json ni 'bloklangan' deb yozadi (ilova js rejimda probe qilmaydi). */
 export function writeSimulatedEngine(userData) {
-  if (!SIM_BLOCKED) return
   writeFileSync(
     join(userData, 'engine.json'),
-    JSON.stringify({ remuxEngine: 'js', ffmpeg: 'blocked', ffprobe: 'blocked', detail: 'simulated (OQIM_SIMULATE_BLOCKED)', checkedAt: Date.now() })
+    JSON.stringify({ remuxEngine: 'js', ffmpeg: 'blocked', ffprobe: 'blocked', detail: 'majburiy js rejim (test)', checkedAt: Date.now() })
   )
 }
 
-/**
- * Shart: OS ffmpeg'ni HAQIQATAN bloklaydi. Siyosat vaqti-vaqti bilan o'tkazib yuboradi; bloklamasa test ma'nosiz —
- * yiqilish emas, `shart bajarilmadi` (kod 3). Taqlid rejimida tekshirilmaydi.
- */
-export function requireBlockedFfmpeg(bin) {
-  if (SIM_BLOCKED) return
-  const probe = spawnSync(join(bin, 'ffmpeg.exe'), ['-version'], { timeout: 20000, windowsHide: true })
-  if (probe.status === 0) {
-    console.log('SKIP: OS hozir ffmpeg ni bloklamayapti — "haqiqiy bloklangan ffmpeg" sharti bajarilmadi (taqlid uchun OQIM_SIMULATE_BLOCKED=1)')
-    process.exit(3)
-  }
+// ---------- ffmpeg holati keshi (e2e-probe) ----------
+// Bir yurgizish (test:repeat) ichida 'ok' <-> 'blocked' sakramasligi uchun birinchi o'lchov faylda saqlanadi;
+// kesh yurgizish boshida o'chiriladi (repeat-runner va maybeRepeat ota jarayoni, yoki yakka e2e-probe).
+export const PROBE_CACHE = join(root, 'test', '.run', 'ffmpeg-state.json')
+export function clearProbeCache() {
+  try { rmSync(PROBE_CACHE, { force: true }) } catch { /* yo'q */ }
+}
+/** ffmpeg.exe va ffprobe.exe ni bevosita ishga tushirib ko'radi: { ffmpeg, ffprobe } — 'ok' | 'blocked'. Natija keshlanadi. */
+export function cachedFfmpegState(bin) {
+  try {
+    const c = JSON.parse(readFileSync(PROBE_CACHE, 'utf8'))
+    if (c && (c.ffmpeg === 'ok' || c.ffmpeg === 'blocked') && (c.ffprobe === 'ok' || c.ffprobe === 'blocked')) return { ffmpeg: c.ffmpeg, ffprobe: c.ffprobe }
+  } catch { /* kesh yo'q */ }
+  const one = (n) => (spawnSync(join(bin, n), ['-version'], { timeout: 20000, windowsHide: true }).status === 0 ? 'ok' : 'blocked')
+  const state = { ffmpeg: one('ffmpeg.exe'), ffprobe: one('ffprobe.exe') }
+  try {
+    mkdirSync(dirname(PROBE_CACHE), { recursive: true })
+    writeFileSync(PROBE_CACHE, JSON.stringify({ ...state, at: Date.now() }))
+  } catch { /* keshsiz ham ishlaydi */ }
+  return state
 }

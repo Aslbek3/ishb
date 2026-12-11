@@ -7,7 +7,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import assert from 'node:assert/strict'
 import { startServers } from './server.mjs'
-import { cdpEval, ctx, requireBlockedFfmpeg, testSettings, writeSimulatedEngine, dumpArtifacts, makeWaitForState, maybeRepeat, recordStep, startWatchdog, stopWithin } from './helpers.mjs'
+import { cdpEval, ctx, testSettings, writeSimulatedEngine, dumpArtifacts, makeWaitForState, maybeRepeat, recordStep, startWatchdog, stopWithin } from './helpers.mjs'
 
 maybeRepeat(fileURLToPath(import.meta.url))
 startWatchdog(12 * 60_000, 'e2e-fallback')
@@ -22,7 +22,6 @@ let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'yt-dlp.exe'))) { console.log('SKIP: yt-dlp.exe topilmadi:', BIN); process.exit(0) }
 
-requireBlockedFfmpeg(BIN)
 const evalAt = (wsUrl, expression) => cdpEval(wsUrl, expression)
 const chrome = async (expr) => {
   const t = (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).find((x) => x.url.includes('page=chrome'))
@@ -43,7 +42,7 @@ mkdirSync(out, { recursive: true })
 writeFileSync(join(userData, 'settings.json'), testSettings({ downloadDir: out }))
 writeSimulatedEngine(userData)
 const app = spawn(electron, [appDir, `--remote-debugging-port=${CDP}`, `--user-data-dir=${userData}`], {
-  env: { ...process.env, OQIM_BIN_DIR: BIN },
+  env: { ...process.env, OQIM_BIN_DIR: BIN, OQIM_TEST: '1' },
   stdio: 'ignore'
 })
 let failed = 0
@@ -68,7 +67,9 @@ const finished = (id) => waitForState(id, ['done', 'failed', 'cancelled'], 18000
 try {
   await waitFor(async () => (await (await fetch(`http://127.0.0.1:${CDP}/json`)).json()).some((t) => t.url.includes('page=chrome')), 30000)
 
-  await test('1. ishga tushganda ffmpeg HAQIQATAN bloklangani aniqlanadi → remuxEngine=js, engine.json yoziladi', async () => {
+  // OS holatiga tayanmaydi: engineMode=js majburlangan (haqiqiy blokni aniqlash — test/e2e-probe.mjs)
+  await test('1. engineMode=js majburlangan → remuxEngine=js, engine.json bloklangan deb o‘qiladi', async () => {
+    assert.equal(await waitFor(() => chrome('window.oqim.getEngineMode()'), 40000), 'js')
     const info = await waitFor(() => chrome('window.oqim.engineInfo()'), 40000)
     assert.equal(info.remuxEngine, 'js', JSON.stringify(info))
     assert.equal(info.ffmpeg, 'blocked')
@@ -113,6 +114,13 @@ try {
     const t = await finished(id)
     assert.equal(t.status, 'failed')
     assert.equal(t.errorCode, 'BAD_OUTPUT', t.errorDetail)
+  })
+
+  await test('6. oxirida rejim tiklanadi (auto) va sozlamada saqlanadi', async () => {
+    assert.equal(await chrome("window.oqim.setEngineMode('auto')"), 'auto')
+    assert.equal(await chrome('window.oqim.getEngineMode()'), 'auto')
+    const saved = JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
+    assert.equal(saved.engineMode, 'auto')
   })
 } finally {
   console.log('\n' + results.join('\n'))
