@@ -5,7 +5,8 @@ runs:
   steps:
     - uses: actions/setup-node@v4
       with:
-        node-version: 20
+        # 20 emas: testlar global WebSocket (Node 22+) va .ts importi (type stripping, 22.18+/24) ishlatadi
+        node-version: 24
         cache: npm
 
     - name: npm ci
