@@ -206,7 +206,8 @@ export class DownloadQueue extends EventEmitter {
         await runFileJob({ task, partPath: part, signal: r.ac.signal, onProgress, refreshContext: this.deps.refreshContext })
         task.progress = 1
         task.speed = 0
-        if (useJs) await this.finalizeJs(task, part, r.ac.signal)
+        // webm mp4 ga '-c copy' bilan o'tmaydi (VP8/VP9): ffmpeg'siz ham o'z kengaytmasida saqlanadi
+        if (useJs || (await sniffContainer(part)) === 'webm') await this.finalizeJs(task, part, r.ac.signal, !useJs)
         else await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
       } else if (useJs) {
         await this.streamJs(task, bins, onProgress, r.ac.signal)
@@ -230,6 +231,7 @@ export class DownloadQueue extends EventEmitter {
       } else {
         task.status = 'failed'
         task.speed = 0
+        if (task.kind === 'file' && (e as OqimError).code === ErrorCode.FFMPEG_FAIL) await removePartial(part)
         if (e instanceof OqimError) {
           task.errorCode = e.code
           task.errorDetail = e.message
@@ -270,8 +272,8 @@ export class DownloadQueue extends EventEmitter {
   }
 
   /** ffmpeg'siz yakunlash (fayl yuklash): konteynerni aniqlab, tekshirib, tegishli kengaytma bilan saqlaydi. */
-  private async finalizeJs(task: DownloadTask, part: string, signal: AbortSignal): Promise<void> {
-    this.warn(task, ErrorCode.REMUX_JS_FALLBACK)
+  private async finalizeJs(task: DownloadTask, part: string, signal: AbortSignal, quiet = false): Promise<void> {
+    if (!quiet) this.warn(task, ErrorCode.REMUX_JS_FALLBACK)
     const kind = await sniffContainer(part)
     const base = task.outputPath.replace(/\.mp4$/i, '')
     let final = task.outputPath

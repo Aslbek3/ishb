@@ -2,6 +2,7 @@ import { app, BaseWindow, WebContentsView, dialog, ipcMain, net, protocol, sessi
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
+import iconPath from '../../../build/icon.png?asset'
 import { buildOffer, buildRequest } from '../capture/offer'
 import { CaptureService } from '../capture'
 import { DownloadQueue } from '../download/queue'
@@ -42,7 +43,7 @@ export function createShell(): BaseWindow {
   const bookmarks = new JsonStore<Bookmark[]>('bookmarks', [])
   const history = new JsonStore<HistoryItem[]>('history', [])
 
-  const win = new BaseWindow({ width: 1280, height: 820, show: false, autoHideMenuBar: true })
+  const win = new BaseWindow({ width: 1280, height: 820, show: false, autoHideMenuBar: true, icon: iconPath })
 
   const chrome = new WebContentsView({
     webPreferences: {

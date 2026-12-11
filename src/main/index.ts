@@ -8,6 +8,7 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'oqim-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
 ])
 
+app.setName('Oqim')
 app.userAgentFallback = buildChromeUserAgent()
 
 void app.whenReady().then(() => {

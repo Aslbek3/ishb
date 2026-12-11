@@ -39,7 +39,7 @@ export function buildOutputPath(
     .replace(/\{sayt\}/g, host)
     .replace(/\{sarlavha\}/g, ctx.title)
     .replace(/\{sana\}/g, date)
-  const base = sanitizeName(expanded)
+  const base = sanitizeName(expanded.replace(/\.(webm|mp4|m4v|mkv|mov|m3u8|mpd|ts)$/i, ''))
   let candidate = join(dir, `${base}.mp4`)
   for (let i = 1; existsSync(candidate) || existsSync(candidate + '.part'); i++) {
     candidate = join(dir, `${base} (${i}).mp4`)
