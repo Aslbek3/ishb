@@ -19,7 +19,7 @@ const MAX_REFRESH = 2
 
 /**
  * Faylni 16 ta parallel Range ulanish bilan `.part` ga yozadi. Uzilgan bo'laklar sidecar
- * (`.part.json`) orqali davom ettiriladi. 401/403 → yangi kontekstga 2 martagacha urinish → TOKEN_EXPIRED.
+ * (`.part.json`) orqali davom ettiriladi. 401/403 → yangi kontekstga 2 martagacha urinish → HTTP_401/HTTP_403.
  */
 export async function runFileJob(o: FileJobOptions): Promise<void> {
   const { task } = o
@@ -39,7 +39,7 @@ export async function runFileJob(o: FileJobOptions): Promise<void> {
       })
       return
     } catch (e) {
-      const expired = e instanceof OqimError && e.code === ErrorCode.TOKEN_EXPIRED
+      const expired = e instanceof OqimError && (e.code === ErrorCode.TOKEN_EXPIRED || e.code === ErrorCode.HTTP_401 || e.code === ErrorCode.HTTP_403)
       if (!expired || refreshed >= MAX_REFRESH || !o.refreshContext || o.signal.aborted) throw e
       refreshed++
       const ctx = await o.refreshContext(task)

@@ -3,11 +3,11 @@ import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import iconPath from '../../../build/icon.png?asset'
-import { buildOffer, buildRequest } from '../capture/offer'
+import { buildOffer, buildRequest, toQualityEntry } from '../capture/offer'
 import { CaptureService } from '../capture'
 import { DownloadQueue } from '../download/queue'
 import { redact, registerDownloadIpc } from '../download/ipc'
-import type { QualityStart } from '../../shared/capture'
+import type { QualityRefreshResult, QualityStart } from '../../shared/capture'
 import { binariesReady, binPaths, ensureBinaries, recheckEngine } from '../bin/manage'
 import { probeEngine, readEngineInfo } from '../bin/probe'
 import type { EngineInfo, EngineMode } from '../../shared/download'
@@ -373,6 +373,13 @@ export function createShell(): BaseWindow {
     const task = queue.add(req)
     hideModal()
     return redact(task)
+  })
+  ipcMain.handle('quality:refresh', async (e, raw: unknown): Promise<QualityRefreshResult> => {
+    if (e.sender.id !== modal.webContents.id) return { ok: false, error: 'forbidden' }
+    const r = raw as { tabId?: unknown; entryId?: unknown } | null
+    if (!r || typeof r.entryId !== 'string' || typeof r.tabId !== 'number') return { ok: false, error: 'bad request' }
+    const res = await capture.refreshEntry(r.tabId, r.entryId)
+    return res.ok ? { ok: true, entry: toQualityEntry(res.entry) } : res
   })
   queue.on('progress', (ev: { id: string; status: string }) => {
     setIndicator(queue.list().some((x) => x.status === 'active' || x.status === 'queued'))

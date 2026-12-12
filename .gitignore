@@ -13,3 +13,5 @@ release/
 .run/
 .test-build-ytdlp/
 *.tsbuildinfo
+.test-build-capture/
+.test-build-translate/

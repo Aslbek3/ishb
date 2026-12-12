@@ -16,7 +16,12 @@ export const ErrorCode = {
   /** yt-dlp: sayt kirishni talab qiladi (401/403, 'Sign in to confirm') */
   LOGIN_REQUIRED: 'LOGIN_REQUIRED',
   /** yt-dlp boshqa sabab bilan yiqildi (oxirgi qatorlar tafsilotda) */
-  YTDLP_FAIL: 'YTDLP_FAIL'
+  YTDLP_FAIL: 'YTDLP_FAIL',
+  /** Sayt HTTP 401/403/404/5xx qaytardi (muddat tugashi emas) */
+  HTTP_401: 'HTTP_401',
+  HTTP_403: 'HTTP_403',
+  HTTP_404: 'HTTP_404',
+  HTTP_5XX: 'HTTP_5XX'
 } as const
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode]

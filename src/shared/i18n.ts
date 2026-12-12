@@ -191,7 +191,20 @@ const uz = {
   'ytdlp.retry': 'Qayta urinish',
   'ytdlp.close': 'Yopish',
   'error.LOGIN_REQUIRED': 'Saytga kirib, keyin qayta urinib ko‘ring',
-  'error.YTDLP_FAIL': 'yt-dlp yuklay olmadi'
+  'error.YTDLP_FAIL': 'yt-dlp yuklay olmadi',
+  'error.HTTP_401': 'Sayt kirishni talab qildi (401). Saytga kirganingizni tekshiring.',
+  'error.HTTP_403': 'Sayt so\'rovni rad etdi. Cookie qabul qilinganini va saytga kirganingizni tekshiring.',
+  'error.HTTP_404': 'Fayl saytda topilmadi (404). Sahifani yangilab qayta urinib ko‘ring.',
+  'error.HTTP_5XX': 'Sayt serveri xato qaytardi (5xx). Birozdan so‘ng qayta urinib ko‘ring.',
+  'download.copyError': 'Nusxalash',
+  'download.copied': 'Nusxalandi',
+  'download.logFile': 'Jurnal fayli',
+  'capture.origQuality': 'Asl sifat',
+  'quality.expiring': 'Havola muddati tugayapti',
+  'quality.expired': 'Havola muddati tugagan',
+  'quality.refresh': 'Yangilash',
+  'quality.refreshing': 'Yangilanmoqda…',
+  'quality.refreshFail': 'Yangilab bo‘lmadi'
 } as const
 
 export type I18nKey = keyof typeof uz

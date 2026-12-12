@@ -41,6 +41,8 @@ export interface CaptureEntry {
   mimeHints?: string[]
   /** Davomiylik (soniya): HLS EXTINF yig'indisi / MPD mediaPresentationDuration; hajmni taxmin qilish uchun */
   durationSec?: number | null
+  /** Yakka media playlistlar guruhi kaliti (sifat belgisi olib tashlangan URL); master topilmaganda */
+  groupBase?: string
 }
 
 /** Sifat oynasi (renderer) uchun: sarlavhalar/cookie'siz ko'rinish. */
@@ -63,6 +65,8 @@ export interface QualityEntry {
   host: string
   drm: boolean
   contentLength: number | null
+  /** HLS havola muddati (ms epoch; URL'dagi e/expires/exp) yoki null */
+  expiresAt: number | null
   options: QualityOption[]
   /** Alohida audio oqimlari (bo'lsa) */
   audios: QualityAudio[]
@@ -82,6 +86,13 @@ export interface QualityStart {
   /** DRM bo'lsa ham urinib ko'rish (DRM aylanib o'tilmaydi — yuklash DRM_PROTECTED bilan tugashi mumkin) */
   force: boolean
 }
+
+/** Renderer -> main: havolani yangilash (playlistni qayta yuklab, taklifni qayta qurish). */
+export interface QualityRefresh {
+  tabId: number
+  entryId: string
+}
+export type QualityRefreshResult = { ok: true; entry: QualityEntry } | { ok: false; error: string }
 
 /** Sahifaga (overlay) beriladigan, maxfiy sarlavhalarsiz ko'rinish. */
 export interface OverlayEntry {

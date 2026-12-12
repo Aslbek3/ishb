@@ -39,3 +39,6 @@
 - E2E CDP portlari: 9335 (fallback), 9338/9339 (ytdlp), 9340 (probe), 9350 (o'rnatilgan ilovani tekshirish).
 - Exit kodi 3 = SKIP (masalan, OS ffmpeg'ni bloklamayapti).
 - `*.ps1` skriptlar bu kompyuterda siyosat bilan o'chirilgan; skriptlar Node (`.mjs`) da yoziladi.
+
+## Ish tugagach
+- Har ish tugagach o'rnatuvchi qayta yig'iladi va ish stolidagi ilova avtomatik yangilanadi: `npx electron-builder --win nsis --x64 --publish never` keyin `dist\Oqim-Setup-<versiya>.exe /S`. Ilova ochiq bo'lsa, avval foydalanuvchi yopadi (jarayonni nomi bilan o'ldirmang).

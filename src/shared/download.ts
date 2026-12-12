@@ -46,6 +46,8 @@ export interface DownloadTask extends Required<Omit<DownloadAddRequest, 'pageUrl
   speed: number
   errorCode: ErrorCode | null
   errorDetail: string | null
+  /** Yuklash jurnali: <userData>/logs/download-<id>.log */
+  logFile?: string
   /** Ogohlantirishlar (REMUX_JS_FALLBACK, UNSUPPORTED_CODEC) — xato emas */
   warnings: ErrorCode[]
   createdAt: number

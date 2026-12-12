@@ -1,4 +1,5 @@
 import type { CaptureEntry, QualityAudio, QualityEntry, QualityOffer, QualityOption, QualityStart } from '../../shared/capture'
+import { parseExpiry } from './grouping'
 import type { DownloadAddRequest } from '../../shared/download'
 
 function host(url: string): string {
@@ -28,7 +29,7 @@ export function toQualityEntry(e: CaptureEntry): QualityEntry {
     estBytes: estimate(e, v.bandwidth)
   }))
   const auds: QualityAudio[] = audios(e).map((v, idx) => ({ idx, lang: v.lang ?? null, codecs: v.codecs }))
-  return { id: e.id, kind: e.kind, host: host(e.url), drm: e.drm, contentLength: e.contentLength, options, audios: auds }
+  return { id: e.id, kind: e.kind, host: host(e.url), drm: e.drm, contentLength: e.contentLength, expiresAt: e.kind === 'hls' ? (parseExpiry(e.url)?.expiresAtMs ?? null) : null, options, audios: auds }
 }
 
 /** Renderer'ga beriladigan taklif (sarlavhalar/cookie'siz). */

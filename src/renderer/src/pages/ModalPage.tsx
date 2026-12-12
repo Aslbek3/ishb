@@ -18,8 +18,16 @@ function codecShort(c: string | null): string {
 
 function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JSX.Element {
   const { tr } = useTr()
+  const [entries, setEntries] = useState<QualityEntry[]>(offer.entries)
   const [entryId, setEntryId] = useState(offer.entries[0]?.id ?? '')
-  const entry: QualityEntry | undefined = offer.entries.find((e) => e.id === entryId) ?? offer.entries[0]
+  const entry: QualityEntry | undefined = entries.find((e) => e.id === entryId) ?? entries[0]
+  const [now, setNow] = useState(() => Date.now())
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshErr, setRefreshErr] = useState('')
+  useEffect(() => {
+    const t = setInterval(() => setNow(Date.now()), 5000)
+    return () => clearInterval(t)
+  }, [])
   const [opt, setOpt] = useState(0)
   const [aud, setAud] = useState(0)
   const [busy, setBusy] = useState(false)
@@ -36,22 +44,61 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
         if (!task) window.oqim.modalClose()
       })
   }
+  const remainingSec = entry.expiresAt != null ? Math.floor((entry.expiresAt - now) / 1000) : null
+  const expiring = remainingSec != null && remainingSec < 120
+  const refresh = (): void => {
+    setRefreshing(true)
+    setRefreshErr('')
+    void window.oqim
+      .refreshQuality({ tabId: offer.tabId, entryId: entry.id })
+      .then((r) => {
+        if (r.ok) setEntries((list) => list.map((e) => (e.id === r.entry.id ? r.entry : e)))
+        else setRefreshErr(r.error)
+      })
+      .catch((e: unknown) => setRefreshErr(e instanceof Error ? e.message : String(e)))
+      .finally(() => {
+        setRefreshing(false)
+        setNow(Date.now())
+      })
+  }
+  const single = entry.kind === 'hls' && entry.options.length === 1
   const label = (o: QualityEntry['options'][number]): string =>
-    o.height ? `${o.height}p` : entry.kind === 'file' ? tr('quality.original') : tr('quality.unknown')
+    single
+      ? o.height
+        ? `${tr('capture.origQuality')} (${o.height}p)`
+        : tr('capture.origQuality')
+      : o.height
+        ? `${o.height}p`
+        : entry.kind === 'file'
+          ? tr('quality.original')
+          : tr('quality.unknown')
   return (
     <div className="dialog" role="dialog" aria-label={tr('quality.title')} data-testid="quality-dialog">
       <h2>{tr('quality.title')}</h2>
       <div className="dlg-sub" title={offer.pageUrl}>
         {offer.title}
       </div>
-      {offer.entries.length > 1 && (
+      {entries.length > 1 && (
         <select className="select full" value={entry.id} onChange={(e) => setEntryId(e.target.value)} aria-label={tr('quality.entry')}>
-          {offer.entries.map((e, i) => (
+          {entries.map((e, i) => (
             <option key={e.id} value={e.id}>
               {tr('quality.entry')} {i + 1}: {e.kind.toUpperCase()} · {e.host}
             </option>
           ))}
         </select>
+      )}
+      {expiring && (
+        <div className="dl-banner warn" data-testid="expiry-warn">
+          {remainingSec <= 0 ? tr('quality.expired') : tr('quality.expiring')}{' '}
+          <button className="dl-btn" disabled={refreshing} onClick={refresh} data-testid="quality-refresh">
+            {refreshing ? tr('quality.refreshing') : tr('quality.refresh')}
+          </button>
+          {refreshErr && (
+            <div data-testid="refresh-error">
+              {tr('quality.refreshFail')}: {refreshErr}
+            </div>
+          )}
+        </div>
       )}
       {entry.drm ? (
         <div className="dl-banner warn" data-testid="drm-note">

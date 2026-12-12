@@ -260,6 +260,13 @@ function mainHandler(req, res) {
   if (p === '/direct/noext') return media(req, res, 'video/mp4', 250000);
   if (p === '/range/video.mp4') return media(req, res, 'video/mp4', 1000000);
 
+  // imzolangan HLS: UA 'OqimSigned/1' + Referer (MAIN) + cookie bo'lmasa 403, aks holda playlist
+  if (/^\/signed\/\d+\/index\.m3u8$/.test(p)) {
+    const ok = req.headers['user-agent'] === 'OqimSigned/1' && (req.headers.referer || '').startsWith(MAIN_ORIGIN + '/') && hasCookie(req);
+    if (!ok) return forbidden(res, 'signed url: UA/Referer/cookie mismatch');
+    return send(res, 200, MIME_M3U8, '#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:4\n#EXTINF:4.0,\nseg0.ts\n#EXT-X-ENDLIST\n');
+  }
+
   if (p === '/pattern/data.bin') return patternMedia(req, res);
   if (p === '/pattern-secure/data.bin') return hasCookie(req) ? patternMedia(req, res) : forbidden(res, 'cookie required');
 

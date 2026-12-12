@@ -157,6 +157,11 @@ export class CaptureService {
     return null
   }
 
+  /** Sifat oynasidagi "Yangilash": playlistni main'da (yozuvdagi sarlavhalar bilan) qayta yuklaydi. */
+  async refreshEntry(tabId: number, id: string): Promise<{ ok: true; entry: CaptureEntry } | { ok: false; error: string }> {
+    return this.sniffer.reanalyze(tabId, id)
+  }
+
   entryById(tabId: number, id: string): CaptureEntry | undefined {
     return this.sniffer.list(tabId).find((e) => e.id === id)
   }

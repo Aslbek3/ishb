@@ -36,6 +36,7 @@ const api: OqimApi = {
   onSettingsWarning: (cb) => subscribe('settings:warn', cb),
   modalClose: () => ipcRenderer.send('modal:close'),
   qualityStart: (req) => ipcRenderer.invoke('quality:start', req),
+  refreshQuality: (req) => ipcRenderer.invoke('quality:refresh', req),
   ytdlpOpen: () => ipcRenderer.send('ytdlp:open'),
   ytdlpStart: (req) => ipcRenderer.invoke('ytdlp:start', req),
   ytdlpOpenSite: () => ipcRenderer.send('ytdlp:open-site'),

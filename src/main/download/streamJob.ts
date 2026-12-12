@@ -2,6 +2,8 @@ import { spawn } from 'node:child_process'
 import type { DownloadTask } from '../../shared/download'
 import { ErrorCode, OqimError } from '../../shared/errors'
 import { abortError, ffHeaders, killTree, parseProgressLine, probeMedia, spawnFailMessage, tail, type ProbeStream } from './finalize'
+import { registrableDomain } from '../ytdlp/cookies'
+import { describeHeaders, maskArgs, maskUrl, type LogFn } from './dlog'
 import { isAbort } from './ranged'
 import { SpeedMeter } from './speed'
 import type { Bins, ProgressInfo } from './types'
@@ -15,13 +17,31 @@ function reqHeaders(h: Record<string, string>): Record<string, string> {
   return out
 }
 
-async function fetchText(url: string, headers: Record<string, string>, signal: AbortSignal): Promise<string | null> {
+function httpCode(status: number): OqimError | null {
+  if (status === 401) return new OqimError(ErrorCode.HTTP_401, `HTTP ${status}`)
+  if (status === 403) return new OqimError(ErrorCode.HTTP_403, `HTTP ${status}`)
+  if (status === 404) return new OqimError(ErrorCode.HTTP_404, `HTTP ${status}`)
+  if (status >= 500 && status <= 599) return new OqimError(ErrorCode.HTTP_5XX, `HTTP ${status}`)
+  return null
+}
+
+/** Playlist matni; null — olinmadi. 401/403/404 bo'lsa ffmpeg ham o'tmaydi: darrov aniq xato (log bilan). */
+async function fetchText(url: string, headers: Record<string, string>, signal: AbortSignal, log?: LogFn): Promise<string | null> {
   try {
+    log?.(`GET ${maskUrl(url)}\n  so'rov sarlavhalari:\n    ${describeHeaders(reqHeaders(headers))}`)
     const res = await fetch(url, { headers: reqHeaders(headers), signal, redirect: 'follow' })
-    if (!res.ok) return null
+    const rh: string[] = []
+    res.headers.forEach((v, k) => rh.push(`${k}: ${/^set-cookie$/i.test(k) ? '<maskalangan>' : v}`))
+    log?.(`  javob: HTTP ${res.status}\n    ${rh.join('\n    ')}`)
+    if (!res.ok) {
+      if (res.status === 401 || res.status === 403 || res.status === 404) throw httpCode(res.status) as OqimError
+      return null
+    }
     return await res.text()
   } catch (e) {
+    if (e instanceof OqimError) throw e
     if (isAbort(e) || signal.aborted) throw abortError()
+    log?.(`  fetch xatosi: ${e instanceof Error ? e.message : String(e)}`)
     return null
   }
 }
@@ -60,13 +80,100 @@ function pickDash(streams: ProbeStream[], height: number | null | undefined): { 
   return { v: v?.index ?? null, a: a?.index ?? null }
 }
 
-function mapStderr(text: string): OqimError {
+/** ffmpeg stderr'idan HTTP holatini topadi: "Server returned 403 Forbidden", "HTTP error 403". */
+export function httpStatusOf(text: string): number | null {
+  const m = /Server returned (\d{3})|HTTP error (\d{3})|\b(40[134]) (?:Forbidden|Unauthorized|Not Found)\b|\b(5\d\d) (?:Internal Server Error|Bad Gateway|Service Unavailable|Gateway Time-?out)/i.exec(text)
+  if (!m) return null
+  return Number(m[1] ?? m[2] ?? m[3] ?? m[4])
+}
+
+export function mapStderr(text: string): OqimError {
   const t = tail(text)
   if (/ENOSPC|No space left/i.test(text)) return new OqimError(ErrorCode.DISK_FULL, t)
-  if (/\b40[13]\b|Server returned 4/i.test(text)) return new OqimError(ErrorCode.TOKEN_EXPIRED, t)
+  const st = httpStatusOf(text)
+  if (st === 410 || /\b(expired|signature has expired)\b/i.test(text)) return new OqimError(ErrorCode.TOKEN_EXPIRED, t)
+  if (st !== null) {
+    const e = httpCode(st)
+    if (e) return new OqimError(e.code, t)
+  }
   if (/Name or service not known|Connection refused|timed out|Failed to resolve|getaddrinfo|Network is unreachable/i.test(text))
     return new OqimError(ErrorCode.NO_INTERNET, t)
   return new OqimError(ErrorCode.FFMPEG_FAIL, t || 'ffmpeg failed')
+}
+
+export interface SplitHeaders {
+  userAgent: string | null
+  referer: string | null
+  cookie: string | null
+  /** qolgan sarlavhalar (-headers uchun) */
+  rest: Record<string, string>
+}
+
+/** UA/Referer/Cookie ajratib olinadi (ffmpeg'ga alohida variantlar bilan beriladi, -headers'da takrorlanmaydi). */
+export function splitHeaders(h: Record<string, string>): SplitHeaders {
+  const out: SplitHeaders = { userAgent: null, referer: null, cookie: null, rest: {} }
+  for (const [k, v0] of Object.entries(h ?? {})) {
+    const v = String(v0).replace(/[\r\n]+/g, ' ')
+    const lk = k.toLowerCase()
+    if (lk === 'user-agent') out.userAgent = v
+    else if (lk === 'referer') out.referer = v
+    else if (lk === 'cookie') out.cookie = v
+    else out.rest[k] = v
+  }
+  return out
+}
+
+/** Cookie sarlavhasi → ffmpeg `-cookies` (har qator: `name=value; path=/; domain=.example.com`). */
+export function ffmpegCookies(cookieHeader: string | null, url: string): string | null {
+  if (!cookieHeader) return null
+  let host: string
+  try {
+    host = new URL(url).hostname
+  } catch {
+    return null
+  }
+  const domain = registrableDomain(host)
+  if (!domain) return null
+  const lines: string[] = []
+  for (const part of cookieHeader.split(';')) {
+    const p = part.trim()
+    const eq = p.indexOf('=')
+    if (eq <= 0) continue
+    lines.push(`${p.slice(0, eq).trim()}=${p.slice(eq + 1).trim()}; path=/; domain=.${domain}`)
+  }
+  return lines.length ? lines.join('\n') + '\n' : null
+}
+
+export interface FfmpegArgsInput {
+  headers: Record<string, string>
+  /** Kirish URL'lari (tartib bilan: 0, 1...) */
+  inputs: string[]
+  /** HLS: #EXT-X-MAP/kalit fayllari uchun -allowed_extensions ALL */
+  hls: boolean
+  maps: string[]
+  bsf: boolean
+  outPath: string
+}
+
+/** ffmpeg argv (sof funksiya, testlanadi). Cookie qiymatlari faqat argv ichida; jurnalga maskalab yoziladi. */
+export function buildFfmpegArgs(o: FfmpegArgsInput): string[] {
+  const sh = splitHeaders(o.headers)
+  const blob = ffHeaders(sh.rest)
+  const args = ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error']
+  for (const url of o.inputs) {
+    args.push('-protocol_whitelist', WHITELIST)
+    if (o.hls) args.push('-allowed_extensions', 'ALL')
+    if (sh.userAgent) args.push('-user_agent', sh.userAgent)
+    if (sh.referer) args.push('-referer', sh.referer)
+    const ck = ffmpegCookies(sh.cookie, url)
+    if (ck) args.push('-cookies', ck)
+    if (blob) args.push('-headers', blob)
+    args.push('-i', url)
+  }
+  args.push(...o.maps, '-c', 'copy')
+  if (o.bsf) args.push('-bsf:a', 'aac_adtstoasc')
+  args.push('-progress', 'pipe:1', '-nostats', '-f', 'mp4', o.outPath)
+  return args
 }
 
 export async function runStreamJob(opts: {
@@ -75,36 +182,31 @@ export async function runStreamJob(opts: {
   outPath: string
   signal: AbortSignal
   onProgress: (p: ProgressInfo) => void
+  log?: LogFn
 }): Promise<void> {
-  const { task, bins, outPath, signal, onProgress } = opts
+  const { task, bins, outPath, signal, onProgress, log } = opts
   if (signal.aborted) throw abortError()
-  const headers = ffHeaders(task.headers)
-  const inOpts = (url: string): string[] => {
-    const a = ['-protocol_whitelist', WHITELIST]
-    if (headers) a.push('-headers', headers)
-    a.push('-i', url)
-    return a
-  }
 
   let duration: number | null = null
-  const args = ['-hide_banner', '-nostdin', '-y', '-loglevel', 'error']
+  let inputs: string[] = []
+  let maps: string[] = []
   let bsf = false
 
   if (task.kind === 'dash') {
     const [text, probe] = await Promise.all([
-      fetchText(task.url, task.headers, signal),
+      fetchText(task.url, task.headers, signal, log),
       probeMedia(bins.ffprobe, task.url, { headers: task.headers, signal })
     ])
     duration = (text ? mpdDuration(text) : null) ?? (probe.duration > 0 ? probe.duration : null)
     const pick = pickDash(probe.streams, task.quality?.height)
-    args.push(...inOpts(task.url))
-    if (pick.v !== null) args.push('-map', `0:${pick.v}`)
-    else args.push('-map', '0:v?')
-    if (pick.a !== null) args.push('-map', `0:${pick.a}`)
+    inputs = [task.url]
+    if (pick.v !== null) maps.push('-map', `0:${pick.v}`)
+    else maps.push('-map', '0:v?')
+    if (pick.a !== null) maps.push('-map', `0:${pick.a}`)
   } else {
     const videoInput = task.quality?.videoUrl ?? task.url
     const audioUrl = task.quality?.audioUrl
-    const text = await fetchText(videoInput, task.headers, signal)
+    const text = await fetchText(videoInput, task.headers, signal, log)
     duration = text ? hlsDuration(text) : null
     let audioCodec: string | null | undefined // undefined: noma'lum
     try {
@@ -116,22 +218,18 @@ export async function runStreamJob(opts: {
       if (signal.aborted || isAbort(e)) throw abortError()
     }
     bsf = audioCodec === undefined || audioCodec === 'aac'
-    args.push(...inOpts(videoInput))
-    if (audioUrl) {
-      args.push(...inOpts(audioUrl), '-map', '0:v:0?', '-map', '1:a:0')
-    } else {
-      args.push('-map', '0:v:0?', '-map', '0:a?')
-    }
+    inputs = audioUrl ? [videoInput, audioUrl] : [videoInput]
+    maps = audioUrl ? ['-map', '0:v:0?', '-map', '1:a:0'] : ['-map', '0:v:0?', '-map', '0:a?']
   }
 
-  args.push('-c', 'copy')
-  if (bsf) args.push('-bsf:a', 'aac_adtstoasc')
-  args.push('-progress', 'pipe:1', '-nostats', '-f', 'mp4', outPath)
+  const args = buildFfmpegArgs({ headers: task.headers, inputs, hls: task.kind === 'hls', maps, bsf, outPath })
+  log?.(`ffmpeg: ${bins.ffmpeg} ${maskArgs(args)}`)
 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(bins.ffmpeg, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
     const meter = new SpeedMeter()
     let err = ''
+    let full = ''
     let buf = ''
     let secs = 0
     let size = 0
@@ -175,9 +273,16 @@ export async function runStreamJob(opts: {
         else if (line === 'progress=end') emit(true, true)
       }
     })
-    child.stderr.setEncoding('utf8').on('data', (c: string) => (err = tail(err + c, 4000)))
-    child.on('error', (e) => settle(new OqimError(ErrorCode.FFMPEG_FAIL, spawnFailMessage(e))))
+    child.stderr.setEncoding('utf8').on('data', (c: string) => {
+      err = tail(err + c, 4000)
+      full += c
+    })
+    child.on('error', (e) => {
+      log?.(`ffmpeg ishga tushmadi: ${e.message}`)
+      settle(new OqimError(ErrorCode.FFMPEG_FAIL, spawnFailMessage(e)))
+    })
     child.on('close', (code) => {
+      log?.(`ffmpeg tugadi: kod ${code}\n--- stderr ---\n${full}\n--- /stderr ---`)
       if (signal.aborted) return settle(abortError())
       if (code !== 0) return settle(mapStderr(err || `ffmpeg exit ${code}`))
       settle()

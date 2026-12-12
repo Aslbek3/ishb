@@ -131,12 +131,12 @@ test('4. bir vaqtda 3 tadan ko‘p faol bo‘lmaydi, qolgani navbatda', async ()
   assert.ok(sawQueued)
 })
 
-test('5. 403 → TOKEN_EXPIRED; refreshContext 2 martagacha urinadi', async () => {
+test('5. 403 → HTTP_403; refreshContext 2 martagacha urinadi', async () => {
   let calls = 0
   const { q } = makeQueue({ refreshContext: async () => { calls++; return null } })
   const t = q.add(req('/pattern-secure/data.bin'))
   await until(() => q.get(t.id).status === 'failed')
-  assert.equal(q.get(t.id).errorCode, ErrorCode.TOKEN_EXPIRED)
+  assert.equal(q.get(t.id).errorCode, ErrorCode.HTTP_403)
   assert.equal(calls, 1, 'kontekst topilmasa darrov xato')
 
   let calls2 = 0

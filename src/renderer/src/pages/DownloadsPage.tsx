@@ -1,9 +1,21 @@
+import { useState } from 'react'
 import type { DownloadTask } from '@shared/download'
 import type { I18nKey, Lang } from '@shared/i18n'
 import { EngineBanner, fileName, fmtBytes, fmtSpeed, isFinished, siteOf, useDownloads, useTr } from '../lib'
 
 function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) => string }): React.JSX.Element {
+  const [copied, setCopied] = useState(false)
   const running = d.status === 'active'
+  const errText = d.status === 'failed' && d.errorCode ? tr(('error.' + d.errorCode) as I18nKey) : ''
+  const copyError = (): void => {
+    const text = [errText, d.errorCode ?? '', d.errorDetail ?? '', d.logFile ? `${tr('download.logFile')}: ${d.logFile}` : '']
+      .filter(Boolean)
+      .join('\n')
+    void navigator.clipboard.writeText(text).then(() => {
+      setCopied(true)
+      setTimeout(() => setCopied(false), 1500)
+    })
+  }
   const notMp4 = d.status === 'done' && (d.outputPath.toLowerCase().endsWith('.ts') || d.warnings.includes('UNSUPPORTED_CODEC'))
   const indeterminate = running && d.progress === null
   const pct = Math.round((d.progress ?? 0) * 100)
@@ -41,7 +53,7 @@ function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) =>
           {d.progress !== null && !isFinished(d.status) ? `${pct}% · ` : ''}
           {fmtBytes(lang, d.bytesDone)} / {d.totalBytes ? fmtBytes(lang, d.totalBytes) : tr('download.unknownSize')}
           {running && d.speed > 0 ? ` · ${fmtSpeed(lang, d.speed)}` : ''}
-          {d.status === 'failed' && d.errorCode ? ` · ${tr(('error.' + d.errorCode) as I18nKey)}` : ''}
+          {errText ? ` · ${errText}` : ''}
           {notMp4 && <span className="dl-hint"> · {tr('download.notMp4Hint')}</span>}
         </div>
       </div>
@@ -62,6 +74,11 @@ function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) =>
         {running && (
           <button className="dl-btn" data-act="pause" onClick={() => void window.oqim.downloadPause(d.id)}>
             {tr('download.pause')}
+          </button>
+        )}
+        {d.status === 'failed' && (
+          <button className="dl-btn" data-act="copy-error" onClick={copyError}>
+            {copied ? tr('download.copied') : tr('download.copyError')}
           </button>
         )}
         {(d.status === 'paused' || d.status === 'failed') && (

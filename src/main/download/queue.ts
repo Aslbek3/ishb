@@ -1,7 +1,7 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
 import { formatSelector, runPageJob, type PageEnv } from '../ytdlp/pageJob'
 import { rename, rm } from 'node:fs/promises'
 import { ErrorCode, OqimError } from '../../shared/errors'
@@ -22,6 +22,7 @@ import { assertValidOutput, sniffContainer } from './validate'
 import { readEngineInfo } from '../bin/probe'
 import { buildOutputPath, ensureFreeSpace, finalizeMedia } from './finalize'
 import { isAbort, mapError, removePartial } from './ranged'
+import { createDownloadLog, describeHeaders, maskUrl } from './dlog'
 import type { Bins, ProgressInfo } from './types'
 
 export interface QueueDeps {
@@ -180,6 +181,12 @@ export class DownloadQueue extends EventEmitter {
     task.errorDetail = null
     this.changed(task, true)
     const part = `${task.outputPath}.part`
+    // Har urinish uchun to'liq jurnal: <userData>/logs/download-<id>.log
+    const dl = createDownloadLog(join(dirname(this.deps.file), 'logs'), task.id)
+    task.logFile = dl.path
+    dl.write(`boshlandi: kind=${task.kind} source=${task.source} url=${maskUrl(task.url)}`)
+    dl.write(`sahifa: ${task.pageUrl ? maskUrl(task.pageUrl) : '-'}`)
+    dl.write(`so'rov sarlavhalari (cookie qiymati yashirilgan):\n    ${describeHeaders(task.headers) || '-'}`)
     const onProgress = (p: ProgressInfo): void => {
       task.bytesDone = p.bytesDone
       task.totalBytes = p.totalBytes ?? task.totalBytes
@@ -212,13 +219,14 @@ export class DownloadQueue extends EventEmitter {
       } else if (useJs) {
         await this.streamJs(task, bins, onProgress, r.ac.signal)
       } else {
-        await (this.deps.stream ?? runStreamJob)({ task, bins, outPath: part, signal: r.ac.signal, onProgress })
+        await (this.deps.stream ?? runStreamJob)({ task, bins, outPath: part, signal: r.ac.signal, onProgress, log: dl.write })
         task.progress = 1
         task.speed = 0
         await (this.deps.finalize ?? finalizeMedia)({ bins, partPath: part, finalPath: task.outputPath, signal: r.ac.signal })
       }
       task.status = 'done'
       task.progress = 1
+      dl.write('tugadi: muvaffaqiyatli')
     } catch (raw) {
       const e = mapError(raw)
       if (r.reason === 'pause' || (isAbort(e) && r.reason !== 'cancel')) {
@@ -231,6 +239,7 @@ export class DownloadQueue extends EventEmitter {
       } else {
         task.status = 'failed'
         task.speed = 0
+        dl.write(`XATO: ${(e as OqimError).code ?? '-'}: ${e instanceof Error ? e.message : String(e)}`)
         if (task.kind === 'file' && (e as OqimError).code === ErrorCode.FFMPEG_FAIL) await removePartial(part)
         if (e instanceof OqimError) {
           task.errorCode = e.code

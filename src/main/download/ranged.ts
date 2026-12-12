@@ -60,7 +60,11 @@ export function mapError(e: unknown): unknown {
 }
 
 function httpError(status: number): OqimError {
-  if (status === 401 || status === 403 || status === 410) return new OqimError(ErrorCode.TOKEN_EXPIRED, `HTTP ${status}`)
+  if (status === 410) return new OqimError(ErrorCode.TOKEN_EXPIRED, `HTTP ${status}`)
+  if (status === 401) return new OqimError(ErrorCode.HTTP_401, `HTTP ${status}`)
+  if (status === 403) return new OqimError(ErrorCode.HTTP_403, `HTTP ${status}`)
+  if (status === 404) return new OqimError(ErrorCode.HTTP_404, `HTTP ${status}`)
+  if (status >= 500 && status <= 599) return new OqimError(ErrorCode.HTTP_5XX, `HTTP ${status}`)
   return new OqimError(ErrorCode.SITE_UNSUPPORTED, `HTTP ${status}`)
 }
 
@@ -245,7 +249,7 @@ async function chunked(opts: RangedOptions, total: number): Promise<RangedResult
         } catch (e) {
           inflight.delete(i)
           const m = mapError(e)
-          if (isAbort(m) || (m instanceof OqimError && m.code === ErrorCode.TOKEN_EXPIRED) || (m instanceof OqimError && m.code === ErrorCode.DISK_FULL) || attempt >= 3) throw m
+          if (isAbort(m) || (m instanceof OqimError && ([ErrorCode.TOKEN_EXPIRED, ErrorCode.HTTP_401, ErrorCode.HTTP_403, ErrorCode.HTTP_404] as ErrorCode[]).includes(m.code)) || (m instanceof OqimError && m.code === ErrorCode.DISK_FULL) || attempt >= 3) throw m
           await sleep(400 * 2 ** attempt, inner.signal)
         }
       }

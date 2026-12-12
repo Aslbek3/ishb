@@ -5,6 +5,8 @@ import { fetchText } from './fetchText'
 import { normalizeUrl } from './urlNorm'
 import { buildChromeUserAgent } from '../ua'
 import { detectDrm, looksLikeHlsMaster, looksLikeHlsMedia } from './drmCheck'
+import { logCapture } from './captureLog'
+import { absorbableMedia, placeMedia, qualityHeight, stripQuality, urlKey } from './grouping'
 import { hlsDuration, mpdDuration, parseHlsMaster, parseHlsSegments, parseMpd } from './variants'
 
 const MAX_PER_TAB = 50
@@ -123,6 +125,7 @@ export class NetSniffer {
     else if (d.statusCode !== 206 && h['content-length']) contentLength = Number(h['content-length']) || null
     const kind = classify(p.url, contentType)
     if (!kind) return
+    if (kind !== 'segment') logCapture({ url: p.url, method: p.method, status: d.statusCode, contentType, headers: p.headers })
     // Asosiy sahifa faqat javobi haqiqatan media bo'lsa (HTML sahifalar emas) hisobga olinadi
     if (p.main && !/^(video|audio)\/|mpegurl|dash\+xml/i.test(contentType ?? '')) return
     void this.accept(p.tabId, kind, p.url, p.method, p.headers, contentType, contentLength, p.frameKey)
@@ -200,6 +203,7 @@ export class NetSniffer {
       } catch {
         /* cookie ixtiyoriy */
       }
+      logCapture({ url, method: 'GET', status: null, contentType: null, headers })
       await this.accept(tabId, kind ?? 'file', url, 'GET', headers, null, null, frameKey, true)
     }
   }
@@ -225,7 +229,8 @@ export class NetSniffer {
   }
 
   private find(tabId: number, url: string): CaptureEntry | undefined {
-    return this.list(tabId).find((e) => e.url === url)
+    const k = urlKey(url)
+    return this.list(tabId).find((e) => e.url === url) ?? this.list(tabId).find((e) => urlKey(e.url) === k)
   }
 
   private emit(tabId: number): void {
@@ -280,6 +285,13 @@ export class NetSniffer {
         existing.time = Date.now()
         this.emit(tabId)
       }
+      if (existing.url !== url && existing.kind === kind) {
+        // bir xil resurs, yangi token: eng yangi havola va sarlavhalar saqlanadi
+        existing.url = url
+        Object.assign(existing.requestHeaders, headers)
+        existing.time = Date.now()
+        this.emit(tabId)
+      }
       return
     }
     const extra = this.hookHeaders.get(`${tabId}|${url}`)
@@ -294,7 +306,7 @@ export class NetSniffer {
       return
     }
 
-    const key = `${tabId}|${url}`
+    const key = `${tabId}|${urlKey(url)}`
     if (this.inflight.has(key)) return
     this.inflight.add(key)
     try {
@@ -370,7 +382,7 @@ export class NetSniffer {
       entry.drm = detectDrm('hls', text)
       this.children.set(entry.id, new Set(childUrls))
       // oldin alohida kelgan media playlistlar endi shu master'ga bog'lanadi
-      const absorbed = new Set(this.list(tabId).filter((e) => e.kind === 'hls' && childUrls.includes(e.url)).map((e) => e.id))
+      const absorbed = new Set(absorbableMedia(this.list(tabId), url, childUrls).map((e) => e.id))
       for (const e of this.list(tabId)) if (absorbed.has(e.id)) entry.segmentCount += e.segmentCount
       if (absorbed.size) this.remove(tabId, absorbed)
       this.insert(tabId, entry)
@@ -391,7 +403,16 @@ export class NetSniffer {
 
     if (looksLikeHlsMedia(text)) {
       const drm = detectDrm('hls', text)
-      const parent = this.list(tabId).find((e) => this.children.get(e.id)?.has(url))
+      let parent = this.list(tabId).find((e) => this.children.get(e.id)?.has(url))
+      if (!parent) {
+        // sifat belgisi (_720p) olib tashlangan URL bo'yicha master/guruhni topish
+        const placed = placeMedia(this.list(tabId), url, headers)
+        if (placed) {
+          parent = placed.target
+          this.children.set(parent.id, (this.children.get(parent.id) ?? new Set<string>()).add(url))
+          if (placed.addedVariant) this.emit(tabId)
+        }
+      }
       const owner = parent ?? entry
       this.registerSegments(tabId, owner.id, parseHlsSegments(text, url))
       owner.durationSec ??= hlsDuration(text)
@@ -403,11 +424,41 @@ export class NetSniffer {
         return
       }
       entry.drm = drm
-      entry.variants = [{ kind: 'video', height: null, width: null, bandwidth: null, codecs: null, url, headers }]
+      entry.variants = [{ kind: 'video', height: qualityHeight(url), width: null, bandwidth: null, codecs: null, url, headers }]
+      const base = stripQuality(url)
+      if (base) entry.groupBase = urlKey(base)
       this.insert(tabId, entry)
       return
     }
     // HLS ko'rinishida emas (masalan, xato sahifa) — e'tiborsiz
+  }
+
+  /** Havola muddati tugaganda: playlistni qayta yuklab, yozuvni yangilaydi. */
+  async reanalyze(tabId: number, entryId: string): Promise<{ ok: true; entry: CaptureEntry } | { ok: false; error: string }> {
+    const entry = this.list(tabId).find((e) => e.id === entryId)
+    if (!entry || entry.kind !== 'hls') return { ok: false, error: 'not found' }
+    let text: string
+    try {
+      text = await fetchText(this.ses, entry.url, entry.requestHeaders)
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) }
+    }
+    if (looksLikeHlsMaster(text)) {
+      const { variants, childUrls } = parseHlsMaster(text, entry.url, entry.requestHeaders)
+      if (variants.length) {
+        const have = new Set(variants.map((v) => urlKey(v.url)))
+        // oldin biriktirilgan (nomi bo'yicha) variantlar saqlanadi
+        entry.variants = [...variants, ...entry.variants.filter((v) => !have.has(urlKey(v.url)))]
+        this.children.set(entry.id, new Set([...(this.children.get(entry.id) ?? []), ...childUrls]))
+      }
+      entry.drm = detectDrm('hls', text) || entry.drm
+    } else if (looksLikeHlsMedia(text)) {
+      entry.durationSec = hlsDuration(text) ?? entry.durationSec
+    } else {
+      return { ok: false, error: 'not a playlist' }
+    }
+    this.emit(tabId)
+    return { ok: true, entry }
   }
 
   private registerSegments(tabId: number, entryId: string, urls: string[]): void {

@@ -1,5 +1,5 @@
 import type { Lang } from './i18n'
-import type { QualityOffer, QualityStart } from './capture'
+import type { QualityOffer, QualityRefresh, QualityRefreshResult, QualityStart } from './capture'
 import type { YtdlpModalState, YtdlpStart } from './ytdlp'
 import type { ErrorCode } from './errors'
 
@@ -118,6 +118,8 @@ export interface OqimApi {
   onSettingsWarning(cb: (oldDir: string) => void): () => void
   modalClose(): void
   qualityStart(req: QualityStart): Promise<DownloadTask | null>
+  /** Havola muddati tugaganda playlistni main'da qayta yuklab, sifatlar ro'yxatini yangilaydi */
+  refreshQuality(req: QualityRefresh): Promise<QualityRefreshResult>
   /** Joriy sahifani to'liq manzil bilan yt-dlp'ga berish (format oynasini ochadi) */
   ytdlpOpen(): void
   ytdlpStart(req: YtdlpStart): Promise<DownloadTask | null>
