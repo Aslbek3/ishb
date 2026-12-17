@@ -187,7 +187,8 @@ try {
     await waitFor(() => find(isPage('player')), 10000, 'pleyer tabi')
     const v = await waitFor(() => at(isPage('player'), `(() => { const v = document.querySelector('video'); return v && { controls: v.controls, src: v.src } })()`), 10000, 'video')
     assert.equal(v.controls, false) // standart panel o‘rniga o‘zimiznikasi
-    await waitFor(() => at(isPage('player'), `!!document.querySelector('[data-testid=player-controls]')`), 10000, 'boshqaruv paneli')
+    // sinov fayli sintetik: dekodlanmasa pleyer xato oynasini ko'rsatadi, aks holda boshqaruv paneli chiqadi
+    await waitFor(() => at(isPage('player'), `!!document.querySelector('[data-testid=player-controls], [data-testid=player-error]')`), 10000, 'boshqaruv paneli yoki xato oynasi')
     assert.ok(v.src.startsWith('oqim-media://file/'), v.src)
     // protokol Range bilan beradi: brauzer metadata'ni o'qiy olishi kerak (dekodlash emas, konteyner)
     const m = await waitFor(() => at(isPage('player'), `(() => { const v = document.querySelector('video'); return v.readyState >= 1 ? { d: v.duration } : (v.error ? { err: v.error.code, msg: v.error.message } : false) })()`), 20000, 'video metadata')
