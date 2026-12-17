@@ -175,7 +175,7 @@ export async function cdpEval(wsUrl, expression, timeoutMs = 20000) {
         if (d.id === 1) resolve(d)
       }
       ws.onclose = () => reject(new Error('CDP ulanish yopildi'))
-      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true } }))
+      ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true, awaitPromise: true, userGesture: true } }))
     })
     if (res.result?.exceptionDetails) throw new Error(res.result.exceptionDetails.exception?.description ?? 'eval error')
     return res.result?.result?.value

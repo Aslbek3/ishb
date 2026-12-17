@@ -168,6 +168,7 @@ const PAGES = {
       '<video preload="none"><source src="/plain/video.mp4" type="video/mp4"></video>' +
       '<audio preload="none" src="/plain/audio.mp3"></audio>'),
   },
+  '/page-real.html': { body: page('real', '<video preload="none"><source src="/realmp4/video.mp4" type="video/mp4"></video>') },
   '/page-range.html': {
     body: page('range', `<h1>range</h1><script>
 window.addEventListener('load', async () => {

@@ -205,6 +205,7 @@ export function createShell(): BaseWindow {
   if (process.env['OQIM_E2E']) Object.assign(globalThis, {
       __capture: capture,
       __queueList: () => queue.list(),
+      __tabs: () => tabs,
       __ytdlpOpen: (force?: boolean) => {
         const id = tabs.active?.id
         if (id != null && !tabs.activeInternal) flow.open(id, force === true)

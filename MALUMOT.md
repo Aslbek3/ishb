@@ -12,7 +12,8 @@
 | `npm run typecheck` / `npm run lint` | tiplar / ESLint |
 | `npm test` | unit + integratsiya (`node --test`, vitest emas); bitta fayl: `node --test test/<fayl>.mjs` |
 | `npm run build` | typecheck + electron-vite build (`out/`) |
-| `node test/e2e*.mjs` | Electron e2e (avval build): `e2e`, `e2e-ui`, `e2e-ytdlp`, `e2e-fallback`, `e2e-probe` |
+| `node test/e2e*.mjs` | Electron e2e (avval build): `e2e`, `e2e-ui`, `e2e-ytdlp`, `e2e-fallback`, `e2e-probe`, `e2e-app` (tablar, maxfiy tab, tavsiyalar, sessiya, pleyer, takror yuklash, tezlik; yt-dlp kerak emas; Linuxda `xvfb-run -a node test/e2e-app.mjs`) |
+| `node scripts/ensure-electron.mjs` | Electron binari yo'q bo'lsa (`npm ci --ignore-scripts`, `.npmrc` dagi npmmirror bloklangan) GitHub/npmmirror orqali yuklaydi; `npm run dev` va `test:e2e` oldidan avtomatik |
 | `npm run test:repeat` | barqarorlik, 20 marta (faqat so'ralganda yurgiziladi) |
 | `npx electron-builder --win nsis --x64 --publish never` | o'rnatuvchi `dist/Oqim-Setup-<versiya>.exe` |
 | `node scripts/make-icons.mjs` | belgini qayta yasaydi (`assets/icon.png`, `build/icon.png`, `build/icon.ico`) |
