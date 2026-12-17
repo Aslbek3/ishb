@@ -115,6 +115,7 @@ export interface MappedError {
 export function mapYtdlpError(text: string): MappedError {
   const detail = lastLines(text, 5)
   if (/DRM[ -]protected|protected by DRM|\bDRM\b.*(protect|encrypt)/i.test(text)) return { code: ErrorCode.DRM_PROTECTED, detail }
+  if (/HTTP Error 429\b|Too Many Requests/i.test(text)) return { code: ErrorCode.HTTP_429, detail }
   if (/Unsupported URL/i.test(text)) return { code: ErrorCode.SITE_UNSUPPORTED, detail }
   if (
     /Sign in to confirm|login required|log in to (?:view|watch|access)|please (?:sign|log) in|HTTP Error 40[13]\b|\b40[13]\b[^\n]*(Forbidden|Unauthorized)/i.test(

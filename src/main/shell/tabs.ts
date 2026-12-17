@@ -1,7 +1,8 @@
-import { BaseWindow, WebContentsView, type WebContents } from 'electron'
+import { BaseWindow, Menu, WebContentsView, clipboard, session, shell, type ContextMenuParams, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { buildChromeUserAgent } from '../ua'
-import { HOME_URL, newTabUrl, resolveInput } from './urls'
+import { HOME_URL, externalScheme, internalPageOf, isOpenableUrl, isSafeNavigationUrl, newTabUrl, resolveInput, searchUrl } from './urls'
+import { buildPageMenu, buildTabBarMenu, buildTabMenu, type MenuAction, type TabMenuAction } from './menus'
 import { translatePage } from './translate'
 import { errorPageUrl } from './errorPage'
 import { t, type Lang } from '../../shared/i18n'
@@ -18,6 +19,17 @@ interface Tab {
   lastInput: number
   /** Ichki sahifa (oqim://downloads ...): ishonchli renderer, tashqi saytga o'tmaydi */
   internal?: { page: InternalPage; id?: string }
+  /** Maxfiy tab: xotiradagi session, tarix/xatcho'p/ushlagichsiz */
+  incognito?: boolean
+}
+
+/** Barcha maxfiy tablar shu bitta xotiradagi (persist: siz) partition'ni ulashadi; oxirgisi yopilganda tozalanadi */
+export const INCOGNITO_PARTITION = 'oqim-incognito'
+const MAX_CLOSED = 15
+
+export interface SessionTab {
+  url: string
+  title: string
 }
 
 const USER_GESTURE_MS = 1500
@@ -28,6 +40,7 @@ export class TabManager {
   private chromeHeight = 0
   private nextId = 1
   private attached: WebContentsView | null = null
+  private closed: SessionTab[] = []
 
   constructor(
     private readonly win: BaseWindow,
@@ -44,6 +57,10 @@ export class TabManager {
       onTitle?(url: string, title: string): void
       /** Reklama bloklarini yashiruvchi CSS (o'chirilgan bo'lsa null) */
       cosmeticCss?(): string | null
+      /** Shu tabda ushlagich video topganmi (o'ng tugma menyusi uchun) */
+      hasCaptured?(tabId: number): boolean
+      /** Menyudan "Videoni yuklash" (viaSite=false: sifat oynasi; true: yt-dlp orqali sayt) */
+      onVideoDownload?(tabId: number, viaSite: boolean): void
       /** Ichki sahifani renderer bundle'idan yuklaydi */
       loadInternal(wc: WebContents, page: InternalPage, id?: string): void
     }
@@ -74,7 +91,8 @@ export class TabManager {
       title: t.title,
       url: this.displayUrl(t),
       favicon: t.favicon,
-      loading: t.loading
+      loading: t.loading,
+      ...(t.incognito ? { incognito: true } : {})
     }))
   }
 
@@ -149,14 +167,17 @@ export class TabManager {
     return tab
   }
 
-  create(url?: string, activate = true): Tab {
+  create(url?: string, activate = true, incognito = false): Tab {
+    const internalPage = url ? internalPageOf(resolveInput(url)) : null
+    if (internalPage) return this.openInternal(internalPage)
     const view = new WebContentsView({
       webPreferences: {
         preload: join(__dirname, '../preload/captureHook.js'),
         nodeIntegrationInSubFrames: true,
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: true
+        sandbox: true,
+        ...(incognito ? { partition: INCOGNITO_PARTITION } : {})
       }
     })
     const tab: Tab = {
@@ -166,11 +187,13 @@ export class TabManager {
       favicon: null,
       loading: false,
       failedUrl: null,
-      lastInput: 0
+      lastInput: 0,
+      ...(incognito ? { incognito: true } : {})
     }
     this.tabs.push(tab)
     this.wire(tab)
-    this.hooks.onCreated(tab.id, view.webContents)
+    // Maxfiy tabda ushlash o'chirilgan (CaptureService faqat asosiy session'ga ulangan)
+    if (!incognito) this.hooks.onCreated(tab.id, view.webContents)
     // url berilmasa — foydalanuvchi yangi tabi: bosh sahifa (testlarda about:blank)
     const target = url ?? newTabUrl()
     if (target !== 'about:blank') void view.webContents.loadURL(resolveInput(target))
@@ -193,15 +216,27 @@ export class TabManager {
 
     wc.setWindowOpenHandler(({ url, disposition }) => {
       const gesture = Date.now() - tab.lastInput < USER_GESTURE_MS
-      if (gesture && /^https?:/i.test(url)) {
-        this.create(url, disposition !== 'background-tab')
+      if (gesture && isOpenableUrl(url)) {
+        this.create(url, disposition !== 'background-tab', tab.incognito === true)
+      } else if (gesture && externalScheme(url)) {
+        void shell.openExternal(url)
       }
       return { action: 'deny' }
     })
 
+    // Sahifa navigatsiyasi faqat http/https/about:blank; mailto:/tel: tizim ilovasida (faqat foydalanuvchi harakatidan keyin)
+    const guard = (e: { preventDefault(): void }, url: string): void => {
+      if (isSafeNavigationUrl(url)) return
+      e.preventDefault()
+      if (externalScheme(url) && Date.now() - tab.lastInput < USER_GESTURE_MS) void shell.openExternal(url)
+    }
+    wc.on('will-navigate', (e, url) => guard(e, url))
+    wc.on('will-redirect', (e, url) => guard(e, url))
+    wc.on('context-menu', (_e, params) => this.showContextMenu(tab, params))
+
     wc.on('page-title-updated', (_e, title) => {
       tab.title = title
-      this.hooks.onTitle?.(wc.getURL(), title)
+      if (!tab.incognito) this.hooks.onTitle?.(wc.getURL(), title)
       this.onChange()
     })
     wc.on('page-favicon-updated', (_e, favicons) => {
@@ -226,11 +261,11 @@ export class TabManager {
       if (css && !tab.internal) void wc.insertCSS(css).catch(() => {})
     })
     wc.on('did-navigate', (_e, url) => {
-      this.hooks.onVisit?.(url, '')
+      if (!tab.incognito) this.hooks.onVisit?.(url, '')
       this.onChange()
     })
     wc.on('did-navigate-in-page', (_e, url, isMainFrame) => {
-      if (isMainFrame) this.hooks.onVisit?.(url, wc.getTitle())
+      if (isMainFrame && !tab.incognito) this.hooks.onVisit?.(url, wc.getTitle())
       this.onChange()
     })
     wc.on('did-fail-load', (_e, code, desc, url, isMainFrame) => {
@@ -257,12 +292,25 @@ export class TabManager {
     const idx = this.tabs.findIndex((t) => t.id === id)
     if (idx < 0) return
     const [tab] = this.tabs.splice(idx, 1)
-    if (!tab.internal) this.hooks.onClosed(tab.id)
+    if (!tab.internal && !tab.incognito) {
+      this.hooks.onClosed(tab.id)
+      const url = this.displayUrl(tab)
+      if (/^https?:\/\//i.test(url)) {
+        this.closed.push({ url, title: tab.title })
+        if (this.closed.length > MAX_CLOSED) this.closed.shift()
+      }
+    }
     if (this.attached === tab.view) {
       this.win.contentView.removeChildView(tab.view)
       this.attached = null
     }
     if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close()
+    // oxirgi maxfiy tab yopilsa: xotiradagi cookie/kesh tozalanadi
+    if (tab.incognito && !this.tabs.some((x) => x.incognito)) {
+      const ses = session.fromPartition(INCOGNITO_PARTITION)
+      void ses.clearStorageData().catch(() => {})
+      void ses.clearCache().catch(() => {})
+    }
     if (this.tabs.length === 0) {
       this.create()
       return
@@ -278,7 +326,11 @@ export class TabManager {
       this.create(input)
       return
     }
-    if (tab) void tab.view.webContents.loadURL(resolveInput(input))
+    if (!tab) return
+    const target = resolveInput(input)
+    const page = internalPageOf(target)
+    if (page) this.openInternal(page)
+    else void tab.view.webContents.loadURL(target)
   }
 
   back(): void {
@@ -303,6 +355,151 @@ export class TabManager {
     const tab = this.active
     if (!tab || tab.internal || tab.failedUrl) return false
     return translatePage(tab.view.webContents, lang === 'orig' ? 'off' : lang)
+  }
+
+  /** Tabni joyini almashtirish */
+  move(id: number, toIndex: number): void {
+    const from = this.tabs.findIndex((x) => x.id === id)
+    if (from < 0) return
+    const to = Math.max(0, Math.min(this.tabs.length - 1, Math.trunc(toIndex)))
+    if (to === from) return
+    const [tab] = this.tabs.splice(from, 1)
+    this.tabs.splice(to, 0, tab)
+    this.onChange()
+  }
+
+  get canReopen(): boolean {
+    return this.closed.length > 0
+  }
+
+  /** Oxirgi yopilgan tabni qayta ochadi */
+  reopenClosed(): boolean {
+    const c = this.closed.pop()
+    if (!c) return false
+    this.create(c.url)
+    return true
+  }
+
+  duplicate(id: number): void {
+    const tab = this.tabs.find((x) => x.id === id)
+    if (!tab || tab.internal) return
+    const url = this.displayUrl(tab)
+    const n = this.create(url || undefined, true, tab.incognito === true)
+    const from = this.tabs.findIndex((x) => x.id === id)
+    if (from >= 0) this.move(n.id, from + 1)
+  }
+
+  closeOthers(id: number): void {
+    for (const x of this.tabs.slice()) if (x.id !== id) this.close(x.id)
+  }
+
+  reloadTab(id: number): void {
+    const tab = this.tabs.find((x) => x.id === id)
+    if (!tab || tab.internal) return
+    if (tab.failedUrl) void tab.view.webContents.loadURL(tab.failedUrl)
+    else tab.view.webContents.reload()
+  }
+
+  /** Sessiyani tiklash uchun: oddiy http(s) tablar va faol tab indeksi */
+  sessionSnapshot(): { tabs: SessionTab[]; active: number } {
+    const list = this.tabs.filter((x) => !x.internal && !x.incognito)
+    const tabs: SessionTab[] = []
+    let active = 0
+    for (const x of list) {
+      const url = this.displayUrl(x)
+      if (!/^https?:\/\//i.test(url)) continue
+      if (x.id === this.activeId) active = tabs.length
+      tabs.push({ url, title: x.title })
+    }
+    return { tabs, active }
+  }
+
+  /** Tab (id) yoki tab paneli bo'sh joyi (null) uchun tizim menyusi */
+  showTabMenu(id: number | null): void {
+    const lang = this.getLang()
+    const tr = (k: Parameters<typeof t>[1]): string => t(lang, k)
+    const tab = id == null ? undefined : this.tabs.find((x) => x.id === id)
+    const entries = tab ? buildTabMenu({ internal: !!tab.internal, tabCount: this.tabs.length }, tr) : buildTabBarMenu({ canReopen: this.canReopen }, tr)
+    const run = (a: TabMenuAction): void => {
+      if (a === 'reload' && tab) this.reloadTab(tab.id)
+      else if (a === 'duplicate' && tab) this.duplicate(tab.id)
+      else if (a === 'closeOthers' && tab) this.closeOthers(tab.id)
+      else if (a === 'close' && tab) this.close(tab.id)
+      else if (a === 'reopen') this.reopenClosed()
+      else if (a === 'newTab') this.create()
+      else if (a === 'newPrivate') this.create(undefined, true, true)
+    }
+    const menu = Menu.buildFromTemplate(
+      entries.map((e) =>
+        e.separator ? { type: 'separator' as const } : { label: e.label, enabled: e.enabled !== false, click: () => e.action && run(e.action) }
+      )
+    )
+    menu.popup({ window: this.win })
+  }
+
+  private showContextMenu(tab: Tab, params: ContextMenuParams): void {
+    const wc = tab.view.webContents
+    if (wc.isDestroyed()) return
+    const lang = this.getLang()
+    const tr = (k: Parameters<typeof t>[1]): string => t(lang, k)
+    const url = wc.getURL()
+    const h = wc.navigationHistory
+    const entries = buildPageMenu(
+      params,
+      {
+        canGoBack: h.canGoBack(),
+        canGoForward: h.canGoForward(),
+        isWebPage: !tab.failedUrl && /^https?:\/\//i.test(url),
+        hasCaptured: !tab.incognito && !!this.hooks.hasCaptured?.(tab.id)
+      },
+      tr
+    )
+    if (entries.length === 0) return
+    const run = (a: MenuAction): void => {
+      switch (a.kind) {
+        case 'openLink':
+          if (isOpenableUrl(a.url)) this.create(a.url, false, tab.incognito === true)
+          break
+        case 'copyText':
+          clipboard.writeText(a.text)
+          break
+        case 'copyImage':
+          wc.copyImageAt(params.x, params.y)
+          break
+        case 'edit':
+          if (a.cmd === 'copy') wc.copy()
+          else if (a.cmd === 'cut') wc.cut()
+          else wc.paste()
+          break
+        case 'search':
+          this.create(searchUrl(a.text), true, tab.incognito === true)
+          break
+        case 'back':
+          if (h.canGoBack()) h.goBack()
+          break
+        case 'forward':
+          if (h.canGoForward()) h.goForward()
+          break
+        case 'reload':
+          this.reloadTab(tab.id)
+          break
+        case 'translate':
+          void translatePage(wc, 'uz')
+          break
+        case 'downloadVideo':
+          this.hooks.onVideoDownload?.(tab.id, false)
+          break
+        case 'downloadViaSite':
+          this.hooks.onVideoDownload?.(tab.id, true)
+          break
+      }
+    }
+    const menu = Menu.buildFromTemplate(
+      entries.map((e) =>
+        e.separator ? { type: 'separator' as const } : { label: e.label, enabled: e.enabled !== false, click: () => e.action && run(e.action) }
+      )
+    )
+    menu.popup({ window: this.win })
   }
 
   home(): void {

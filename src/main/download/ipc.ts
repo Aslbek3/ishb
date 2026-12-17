@@ -35,10 +35,12 @@ export function registerDownloadIpc(queue: DownloadQueue, targets: () => WebCont
   ipcMain.handle('download:pause', (_e, id: string) => queue.pause(String(id)))
   ipcMain.handle('download:resume', (_e, id: string) => queue.resume(String(id)))
   ipcMain.handle('download:cancel', (_e, id: string) => queue.cancel(String(id)))
+  ipcMain.handle('download:clear', () => queue.clearFinished())
   const forward = (channel: string) => (ev: unknown): void => {
     for (const wc of targets()) if (!wc.isDestroyed()) wc.send(channel, ev)
   }
   queue.on('progress', forward('download:progress'))
+  queue.on('cleared', () => forward('download:cleared')(null))
   queue.on('binaries', forward('download:binaries'))
   queue.on('engine', forward('engine:info'))
 }

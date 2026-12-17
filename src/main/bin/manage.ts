@@ -73,7 +73,7 @@ async function fetchSums(url: string, signal?: AbortSignal): Promise<Map<string,
   let text: string
   try {
     const res = await fetch(url, { redirect: 'follow', signal })
-    if (!res.ok) throw new OqimError(ErrorCode.SITE_UNSUPPORTED, `Checksum file HTTP ${res.status}`)
+    if (!res.ok) throw new OqimError(ErrorCode.TOOL_FAIL, `Checksum file HTTP ${res.status}`)
     text = await res.text()
   } catch (e) {
     throw mapError(e)
@@ -167,7 +167,7 @@ async function ensureYtdlp(dir: string, bins: Bins, onProgress: OnProgress | und
     env('OQIM_YTDLP_SUMS_URL', YTDLP_SUMS_URL),
     'yt-dlp.exe',
     tmp,
-    ErrorCode.SITE_UNSUPPORTED,
+    ErrorCode.TOOL_FAIL,
     onProgress,
     signal
   )
@@ -179,7 +179,7 @@ async function ensureYtdlp(dir: string, bins: Bins, onProgress: OnProgress | und
   }
   if (!(await verifyBinary(bins.ytdlp, ['--version'], FRESH_TIMEOUT_MS))) {
     await rmBin(bins.ytdlp)
-    throw new OqimError(ErrorCode.SITE_UNSUPPORTED, 'Downloaded yt-dlp does not run')
+    throw new OqimError(ErrorCode.TOOL_FAIL, 'Downloaded yt-dlp does not run')
   }
 }
 
@@ -275,7 +275,7 @@ export function ensureBinaries(onProgress?: OnProgress, signal?: AbortSignal, op
     } catch (e) {
       const m = mapError(e)
       if (isAbort(m) || m instanceof OqimError) throw m
-      throw new OqimError(ErrorCode.SITE_UNSUPPORTED, m instanceof Error ? m.message : String(m))
+      throw new OqimError(ErrorCode.TOOL_FAIL, m instanceof Error ? m.message : String(m))
     }
   })()
   inflight = p

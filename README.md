@@ -23,9 +23,9 @@ Har commit uchun yig'ilgan o'rnatuvchi — GitHub Actions → `build` → Artifa
 - **DRM** (Widevine, FairPlay va h.k.) aylanib o'tilmaydi: bunday video yuklanmaydi.
 - Faqat **Windows x64**. macOS/Linux yig'ilmaydi va sinalmagan.
 - O'rnatuvchi **imzolanmagan**; avtomatik yangilanish yo'q.
-- Ruscha tarjima to'ldirilmagan (o'zbekchaga qaytadi).
+- Interfeys faqat o'zbekcha (sahifalarni UZ/RU/EN ga tarjima qilish ishlaydi).
 - Ba'zi saytlar (kirish talab qiladiganlar, tez-tez o'zgaradiganlar) yt-dlp orqali ham yuklanmasligi mumkin; kirish kerak bo'lsa "Saytni ochish" tugmasi chiqadi.
-- Pleyer faqat brauzer ochadigan formatlarni (H.264/AAC mp4, webm) ko'rsatadi; boshqalari uchun tashqi pleyer tugmasi bor.
+- Ichki pleyer: tezlik, subtitr, pleylist, joyni eslab qolish, PiP; .ts/.mkv kabilar ffmpeg bilan ochiladi (ffmpeg ishlamasa tashqi pleyer tugmasi chiqadi).
 
 ## ffmpeg bloklanishi
 yt-dlp, ffmpeg va ffprobe o'rnatuvchiga **qo'shilmaydi**: birinchi ishga tushishda `%APPDATA%\oqim` ga yuklanadi.

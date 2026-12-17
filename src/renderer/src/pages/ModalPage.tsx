@@ -36,10 +36,11 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
     setAud(0)
   }, [entryId])
   if (!entry) return <></>
-  const start = (force: boolean): void => {
+  const picked = entry.options.find((o) => o.idx === opt)?.existing ?? null
+  const start = (force: boolean, allowDuplicate = false): void => {
     setBusy(true)
     void window.oqim
-      .qualityStart({ tabId: offer.tabId, entryId: entry.id, optionIdx: opt, audioIdx: entry.audios.length ? aud : null, force })
+      .qualityStart({ tabId: offer.tabId, entryId: entry.id, optionIdx: opt, audioIdx: entry.audios.length ? aud : null, force, allowDuplicate })
       .then((task) => {
         if (!task) window.oqim.modalClose()
       })
@@ -113,6 +114,11 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
               <input type="radio" name="q" checked={opt === o.idx} onChange={() => setOpt(o.idx)} />
               <span className="opt-h">{label(o)}</span>
               <span className="opt-c">{codecShort(o.codecs)}</span>
+              {o.existing && (
+                <span className={'badge ' + (o.existing.status === 'done' ? 'ok' : 'info')} data-testid="quality-have">
+                  {o.existing.status === 'done' ? tr('quality.have') : tr('quality.haveLive')}
+                </span>
+              )}
               <span className="opt-s">{o.estBytes ? `${tr('quality.approx')} ${fmtBytes(lang, o.estBytes)}` : ''}</span>
             </label>
           ))}
@@ -139,17 +145,27 @@ function Quality({ offer, lang }: { offer: QualityOffer; lang: Lang }): React.JS
           )}
         </div>
       )}
+      {!entry.drm && picked && (
+        <div className="dl-banner info" data-testid="quality-dup-note">
+          {picked.status === 'done' ? tr('quality.haveText') : tr('quality.haveLiveText')}
+        </div>
+      )}
       <div className="dlg-actions">
         <button className="dl-btn" onClick={() => window.oqim.modalClose()}>
           {tr('quality.cancel')}
         </button>
+        {!entry.drm && picked && (
+          <button className="dl-btn" disabled={busy} onClick={() => start(false, true)} data-testid="quality-again">
+            {tr('quality.again')}
+          </button>
+        )}
         {entry.drm ? (
           <button className="dl-btn danger" disabled={busy} onClick={() => start(true)} data-testid="drm-try">
             {tr('quality.drmTry')}
           </button>
         ) : (
           <button className="dl-btn primary" disabled={busy || entry.options.length === 0} onClick={() => start(false)} data-testid="quality-go">
-            {tr('quality.go')}
+            {picked ? (picked.status === 'done' ? tr('quality.watch') : tr('quality.toDownloads')) : tr('quality.go')}
           </button>
         )}
       </div>
@@ -196,7 +212,7 @@ function Ytdlp({ state, lang }: { state: YtdlpModalState; lang: Lang }): React.J
         <div className="dl-banner warn" data-testid="ytdlp-error">
           {tr(('error.' + state.code) as I18nKey)}
         </div>
-        {state.code === 'YTDLP_FAIL' && state.detail && <pre className="dlg-err">{state.detail}</pre>}
+        {(state.code === 'YTDLP_FAIL' || state.code === 'TOOL_FAIL') && state.detail && <pre className="dlg-err">{state.detail}</pre>}
         <div className="dlg-actions">
           <button className="dl-btn" onClick={() => window.oqim.modalClose()}>
             {tr('ytdlp.close')}
@@ -204,6 +220,10 @@ function Ytdlp({ state, lang }: { state: YtdlpModalState; lang: Lang }): React.J
           {login ? (
             <button className="dl-btn primary" onClick={() => window.oqim.ytdlpOpenSite()} data-testid="ytdlp-open-site">
               {tr('ytdlp.openSite')}
+            </button>
+          ) : state.code === 'NO_VIDEO' ? (
+            <button className="dl-btn" onClick={() => window.oqim.ytdlpOpen(true)} data-testid="ytdlp-force">
+              {tr('ytdlp.force')}
             </button>
           ) : (
             <button className="dl-btn" onClick={() => window.oqim.ytdlpOpen()} data-testid="ytdlp-retry">

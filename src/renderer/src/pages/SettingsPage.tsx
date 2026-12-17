@@ -16,10 +16,14 @@ export default function SettingsPage(): React.JSX.Element {
   const [bins, setBins] = useState<BinInfo | null>(null)
   const [engine, setEngine] = useState<EngineInfo | null>(null)
   const [checking, setChecking] = useState(false)
+  const [speedOn, setSpeedOn] = useState(false)
+  const [speedMB, setSpeedMB] = useState('2')
 
   const apply = (v: SettingsView): void => {
     setS(v)
     setTpl(v.fileTemplate)
+    setSpeedOn(typeof v.speedLimitKBps === 'number')
+    if (typeof v.speedLimitKBps === 'number') setSpeedMB(String(Math.round((v.speedLimitKBps / 1024) * 100) / 100))
   }
   const loadBins = (): void => void window.oqim.binInfo().then((b) => (setBins(b), setEngine(b.engine)))
   useEffect(() => {
@@ -43,6 +47,12 @@ export default function SettingsPage(): React.JSX.Element {
       .engineRecheck()
       .then(() => loadBins())
       .finally(() => setChecking(false))
+  }
+  const saveSpeed = (on: boolean, mb: string): void => {
+    const n = Number(mb.replace(',', '.'))
+    const kb = Math.round(n * 1024)
+    if (!on) void window.oqim.saveSettings({ speedLimitKBps: null }).then(apply)
+    else if (Number.isFinite(n) && kb >= 50 && kb <= 1_000_000) void window.oqim.saveSettings({ speedLimitKBps: kb }).then(apply)
   }
   return (
     <div className="page settings">
@@ -96,6 +106,20 @@ export default function SettingsPage(): React.JSX.Element {
       </section>
 
       <section>
+        <h2>{tr('settings.startup')}</h2>
+        <label className="chk">
+          <input
+            type="checkbox"
+            data-testid="restore-toggle"
+            checked={s.restoreSession !== false}
+            onChange={(e) => void window.oqim.saveSettings({ restoreSession: e.target.checked }).then(apply)}
+          />
+          {tr('settings.restoreSession')}
+        </label>
+        <p className="hint">{tr('settings.restoreSessionHint')}</p>
+      </section>
+
+      <section>
         <h2>{tr('settings.adblock')}</h2>
         <label className="chk">
           <input
@@ -110,6 +134,39 @@ export default function SettingsPage(): React.JSX.Element {
           {tr('settings.adblock')}
         </label>
         <p className="hint">{tr('settings.adblockHint')}</p>
+      </section>
+
+      <section>
+        <h2>{tr('settings.speed.title')}</h2>
+        <label className="chk">
+          <input
+            type="checkbox"
+            data-testid="speed-toggle"
+            checked={speedOn}
+            onChange={(e) => {
+              setSpeedOn(e.target.checked)
+              saveSpeed(e.target.checked, speedMB)
+            }}
+          />
+          {tr('settings.speed.toggle')}
+        </label>
+        <div className="row">
+          <input
+            className="field short"
+            type="number"
+            min={0.05}
+            max={1000}
+            step={0.5}
+            disabled={!speedOn}
+            value={speedMB}
+            data-testid="speed-value"
+            aria-label={tr('settings.speed.title')}
+            onChange={(e) => setSpeedMB(e.target.value)}
+            onBlur={() => saveSpeed(speedOn, speedMB)}
+          />
+          <span>{tr('settings.speed.unit')}</span>
+        </div>
+        <p className="hint">{tr('settings.speed.hint')}</p>
       </section>
 
       <section>

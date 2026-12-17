@@ -37,6 +37,24 @@ export interface FlowDeps {
   /** ffmpeg ishlaydimi (video+audio birlashtirish mumkinmi) */
   canMerge: () => boolean
   add: (req: DownloadAddRequest) => DownloadTask
+  /** Sahifa video sahifasiga o'xshaydimi (yo'q bo'lsa yt-dlp ishga tushirilmaydi, tushunarli xabar chiqadi) */
+  looksLikeVideo?: (tabId: number) => Promise<boolean>
+}
+
+/** Vositalarni tayyorlash (yt-dlp yuklash) va formatlar ro'yxatini olish uchun umumiy chegara: cheksiz kutish bo'lmasin. */
+const BINS_TIMEOUT_MS = 120_000
+const LIST_TIMEOUT_MS = 60_000
+
+function withTimeout<T>(p: Promise<T>, ms: number, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new OqimError(ErrorCode.TIMEOUT, 'vaqt tugadi')), ms)
+    const done = (): void => clearTimeout(timer)
+    signal.addEventListener('abort', done, { once: true })
+    p.then(
+      (v) => (done(), resolve(v)),
+      (e) => (done(), reject(e))
+    )
+  })
 }
 
 interface Current {
@@ -57,7 +75,7 @@ export class YtdlpFlow {
 
   constructor(private readonly d: FlowDeps) {}
 
-  open(tabId: number): boolean {
+  open(tabId: number, force = false): boolean {
     const info = this.d.tabInfo(tabId)
     if (!info || !/^https?:\/\//i.test(info.url)) return false
     let host = ''
@@ -86,8 +104,13 @@ export class YtdlpFlow {
     void (async () => {
       let state: YtdlpModalState
       try {
-        const bins = await this.d.bins()
-        const listing = await listPageFormats({ ...this.d.env(bins), req: { url: cur.url, headers: cur.headers }, signal: ac.signal })
+        if (!force && this.d.looksLikeVideo && !(await this.d.looksLikeVideo(tabId))) {
+          if (ac.signal.aborted || token !== this.token) return
+          this.d.show({ kind: 'ytdlp', state: { phase: 'error', ...base, code: ErrorCode.NO_VIDEO, detail: '' } })
+          return
+        }
+        const bins = await withTimeout(this.d.bins(), BINS_TIMEOUT_MS, ac.signal)
+        const listing = await listPageFormats({ ...this.d.env(bins), req: { url: cur.url, headers: cur.headers }, signal: ac.signal, timeoutMs: LIST_TIMEOUT_MS })
         cur.listing = listing
         state = { phase: 'ready', ...base, listing, canMerge: cur.canMerge }
       } catch (e) {

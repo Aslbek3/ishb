@@ -19,6 +19,8 @@ export interface YtdlpNativeOptions {
   outBase: string
   signal: AbortSignal
   onProgress: (p: ProgressInfo) => void
+  /** Tezlik chegarasi (KB/s) → `--limit-rate`; null — cheklovsiz */
+  limitRateKBps?: number | null
   /** Cookie fayli uchun vaqtinchalik papka (default os.tmpdir()). */
   tmpDir?: string
   /**
@@ -70,6 +72,7 @@ function mapFailure(text: string): OqimError {
   if (/No space left|ENOSPC|not enough space/i.test(text)) return new OqimError(ErrorCode.DISK_FULL, t)
   if (/DRM[ -]protected|\bDRM\b/i.test(text)) return new OqimError(ErrorCode.DRM_PROTECTED, t)
   if (/HTTP Error 40[13]\b|\b40[13]\b.*(Forbidden|Unauthorized)/i.test(text)) return new OqimError(ErrorCode.TOKEN_EXPIRED, t)
+  if (/HTTP Error 429\b|Too Many Requests/i.test(text)) return new OqimError(ErrorCode.HTTP_429, t)
   if (/Unsupported URL/i.test(text)) return new OqimError(ErrorCode.SITE_UNSUPPORTED, t)
   if (
     /Unable to download|getaddrinfo|Name or service not known|Failed to resolve|timed out|Network is unreachable|WinError 100(51|60|61)|Temporary failure in name resolution|Connection (refused|reset)/i.test(
@@ -77,7 +80,7 @@ function mapFailure(text: string): OqimError {
     )
   )
     return new OqimError(ErrorCode.NO_INTERNET, t)
-  return new OqimError(ErrorCode.SITE_UNSUPPORTED, t || 'yt-dlp failed')
+  return new OqimError(ErrorCode.YTDLP_FAIL, t || 'yt-dlp failed')
 }
 
 async function findOutputs(outBase: string): Promise<string[]> {
@@ -152,6 +155,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
   const args = [
     '--hls-prefer-native',
     '-N', '4',
+    ...(opts.limitRateKBps ? ['--limit-rate', `${Math.round(opts.limitRateKBps)}K`] : []),
     // --no-part YO'Q: yt-dlp standart `.part` bilan yozadi; to'xtatilsa saqlanadi va `-c` bilan davom etadi
     ...(startBytes > 0 ? ['-c'] : []),
     '--no-playlist',
@@ -205,7 +209,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
       try {
         child = spawn(bins.ytdlp, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       } catch (e) {
-        return reject(new OqimError(ErrorCode.SITE_UNSUPPORTED, `yt-dlp blocked: ${spawnFailMessage(e as Error)}`))
+        return reject(new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp blocked: ${spawnFailMessage(e as Error)}`))
       }
       const { stdout, stderr } = child
       const meter = new SpeedMeter()
@@ -266,7 +270,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
       })
       stderr?.setEncoding('utf8').on('data', (c: string) => (err = tail(err + c, 4000)))
       child.on('error', (e) => {
-        settle(new OqimError(ErrorCode.SITE_UNSUPPORTED, `yt-dlp blocked: ${spawnFailMessage(e)}`))
+        settle(new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp blocked: ${spawnFailMessage(e)}`))
       })
       child.on('close', (code) => {
         if (signal.aborted) return settle(abortError())
@@ -284,7 +288,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
   }
 
   const files = (await findOutputs(outBase)).filter((f) => !isTemp(f))
-  if (!files.length) throw new OqimError(ErrorCode.SITE_UNSUPPORTED, 'yt-dlp produced no output file')
+  if (!files.length) throw new OqimError(ErrorCode.YTDLP_FAIL, 'yt-dlp produced no output file')
   let best = files[0]
   let bestSize = -1
   for (const f of files) {

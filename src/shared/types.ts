@@ -2,6 +2,7 @@ import type { Lang } from './i18n'
 import type { QualityOffer, QualityRefresh, QualityRefreshResult, QualityStart } from './capture'
 import type { YtdlpModalState, YtdlpStart } from './ytdlp'
 import type { ErrorCode } from './errors'
+import type { PlayerApi } from './player'
 
 export interface Settings {
   lang: Lang
@@ -14,9 +15,13 @@ export interface Settings {
   firstRunAck: boolean
   /** Reklama va tracker bloklash (standart: yoqilgan) */
   adblock?: boolean
+  /** Yuklash tezligi chegarasi, KB/s; null — o'chiq (standart) */
+  speedLimitKBps?: number | null
+  /** Oyna yopilganda ochiq tablarni keyingi ishga tushganda tiklash (standart: true) */
+  restoreSession: boolean
 }
 
-export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}', engineMode: 'auto', firstRunAck: false }
+export const DEFAULT_SETTINGS: Settings = { lang: 'uz', downloadDir: null, fileTemplate: '{sarlavha}', engineMode: 'auto', firstRunAck: false, speedLimitKBps: null, restoreSession: true }
 
 export interface HistoryItem {
   id: string
@@ -40,6 +45,8 @@ export interface TabInfo {
   url: string
   favicon: string | null
   loading: boolean
+  /** Maxfiy tab (xotiradagi session, tarixga yozilmaydi) */
+  incognito?: boolean
 }
 
 export interface ShellState {
@@ -92,7 +99,28 @@ export interface BinInfo {
   engine: EngineInfo | null
 }
 
+export type PopupMenuKind = 'translate'
+
+/** Manzil satri tavsiyasi (main hisoblaydi) */
+export interface SuggestItem {
+  kind: 'url' | 'search' | 'bookmark' | 'history'
+  title: string
+  hint: string
+  url: string
+}
+
+/** Chrome renderer -> main: tavsiyalar oynasini ko'rsatish (x, y, width — chrome oynasidagi koordinata) */
+export interface SuggestShow {
+  items: SuggestItem[]
+  selected: number
+  x: number
+  y: number
+  width: number
+}
+
 export interface OqimApi {
+  /** Ichki pleyer API'si */
+  player: PlayerApi
   getState(): Promise<ShellState>
   onState(cb: (s: ShellState) => void): () => void
   navigate(input: string): void
@@ -121,12 +149,13 @@ export interface OqimApi {
   /** Havola muddati tugaganda playlistni main'da qayta yuklab, sifatlar ro'yxatini yangilaydi */
   refreshQuality(req: QualityRefresh): Promise<QualityRefreshResult>
   /** Joriy sahifani to'liq manzil bilan yt-dlp'ga berish (format oynasini ochadi) */
-  ytdlpOpen(): void
+  /** Xato oynasidan qayta urinish; force — video belgisi tekshiruvini o'tkazib yuborish */
+  ytdlpOpen(force?: boolean): void
   ytdlpStart(req: YtdlpStart): Promise<DownloadTask | null>
   /** LOGIN_REQUIRED: saytni yangi tabda ochadi va oynani yopadi */
   ytdlpOpenSite(): void
   getSettings(): Promise<SettingsView>
-  saveSettings(patch: Partial<Pick<Settings, 'fileTemplate'>>): Promise<SettingsView>
+  saveSettings(patch: Partial<Pick<Settings, 'fileTemplate' | 'speedLimitKBps' | 'restoreSession'>>): Promise<SettingsView>
   chooseDownloadDir(): Promise<SettingsView>
   resetDownloadDir(): Promise<SettingsView>
   showFirstRun(): void
@@ -147,6 +176,25 @@ export interface OqimApi {
   downloadPause(id: string): Promise<void>
   downloadResume(id: string): Promise<void>
   downloadCancel(id: string): Promise<void>
+  /** Tugagan/xato vazifalarni ro'yxatdan olib tashlaydi; olib tashlanganlar soni */
+  downloadClear(): Promise<number>
+  onDownloadsCleared(cb: () => void): () => void
+  /** Toolbar tugmasi ostida tizim menyusi (x, y — chrome oynasidagi koordinata) */
+  popupMenu(kind: PopupMenuKind, x: number, y: number): void
+  /** Manzil satri: yozilgan matn bo'yicha tavsiyalarni main'dan oladi */
+  suggestQuery(text: string): Promise<SuggestItem[]>
+  suggestShow(s: SuggestShow): void
+  suggestHide(): void
+  /** Tavsiyalar oynasi: ma'lumot kelishi va tanlash */
+  onSuggestData(cb: (s: { items: SuggestItem[]; selected: number } | null) => void): () => void
+  suggestPick(url: string): void
+  /** Chrome: tavsiyadan tanlanganda manzil satrini yopish uchun */
+  onSuggestPicked(cb: () => void): () => void
+  /** Tabni joyini almashtirish (0 dan boshlab indeks) */
+  moveTab(id: number, toIndex: number): void
+  /** Tab (id) yoki bo'sh joy (null) ustida o'ng tugma menyusi */
+  tabMenu(id: number | null): void
+  newPrivateTab(): void
   onDownloadProgress(cb: (e: DownloadProgressEvent) => void): () => void
   onBinaries(cb: (e: BinaryProgressEvent) => void): () => void
 }

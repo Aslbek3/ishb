@@ -111,7 +111,7 @@ function collect(child: ChildProcess, signal?: AbortSignal, onLine?: (line: stri
     }
     child.stdout?.setEncoding('utf8').on('data', (c: string) => feed(c, 'out'))
     child.stderr?.setEncoding('utf8').on('data', (c: string) => feed(c, 'err'))
-    child.on('error', (e) => done(() => reject(new OqimError(ErrorCode.YTDLP_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e)}`))))
+    child.on('error', (e) => done(() => reject(new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e)}`))))
     child.on('close', (code) => {
       if (onLine) {
         if (bo.trim()) onLine(bo.trim(), 'out')
@@ -189,7 +189,7 @@ export async function listPageFormats(o: ListOptions): Promise<YtListing> {
         try {
           child = o.spawn(args)
         } catch (e) {
-          throw new OqimError(ErrorCode.YTDLP_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e as Error)}`)
+          throw new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e as Error)}`)
         }
         return collect(child, ac.signal)
       }
@@ -210,7 +210,7 @@ export async function listPageFormats(o: ListOptions): Promise<YtListing> {
       try {
         f = await formats
       } catch (e) {
-        if (timedOut) throw new OqimError(ErrorCode.YTDLP_FAIL, 'yt-dlp javob bermadi (vaqt tugadi)')
+        if (timedOut) throw new OqimError(ErrorCode.TIMEOUT, 'yt-dlp javob bermadi (vaqt tugadi)')
         throw e
       }
       const p = await probe
@@ -260,6 +260,8 @@ export interface PageJobOptions extends PageEnv {
   outBase: string
   signal: AbortSignal
   onProgress: (p: ProgressInfo) => void
+  /** Tezlik chegarasi (KB/s) → `--limit-rate`; null — cheklovsiz */
+  limitRateKBps?: number | null
   cleanupOnAbort?: boolean | (() => boolean)
 }
 
@@ -307,6 +309,7 @@ export async function runPageJob(o: PageJobOptions): Promise<PageJobResult> {
       '--newline',
       '-N',
       '4',
+      ...(o.limitRateKBps ? ['--limit-rate', `${Math.round(o.limitRateKBps)}K`] : []),
       '-f',
       o.selector,
       ...(o.canMerge ? ['--merge-output-format', 'mp4', ...(o.ffmpegDir ? ['--ffmpeg-location', o.ffmpegDir] : [])] : []),
@@ -319,7 +322,7 @@ export async function runPageJob(o: PageJobOptions): Promise<PageJobResult> {
     try {
       child = o.spawn(args)
     } catch (e) {
-      throw new PageJobError(ErrorCode.YTDLP_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e as Error)}`, null)
+      throw new PageJobError(ErrorCode.TOOL_FAIL, `yt-dlp ishga tushmadi: ${spawnFailMessage(e as Error)}`, null)
     }
     const meter = new SpeedMeter()
     let item = { index: 1, of: 1 }

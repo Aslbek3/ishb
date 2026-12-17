@@ -1,17 +1,17 @@
-import { app, BaseWindow, WebContentsView, dialog, ipcMain, net, protocol, session, shell, webContents, type WebContents } from 'electron'
+import { app, BaseWindow, Menu, WebContentsView, dialog, ipcMain, session, shell, webContents, type WebContents } from 'electron'
 import { execFile } from 'node:child_process'
-import { existsSync, mkdirSync, statSync } from 'node:fs'
-import { pathToFileURL } from 'node:url'
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import iconPath from '../../../build/icon.png?asset'
 import { buildOffer, buildRequest, toQualityEntry } from '../capture/offer'
 import { CaptureService } from '../capture'
 import { DownloadQueue } from '../download/queue'
+import { findDuplicate } from '../download/dedupe'
 import { redact, registerDownloadIpc } from '../download/ipc'
 import type { QualityRefreshResult, QualityStart } from '../../shared/capture'
 import { binariesReady, binPaths, ensureBinaries, recheckEngine } from '../bin/manage'
 import { probeEngine, readEngineInfo } from '../bin/probe'
-import type { EngineInfo, EngineMode } from '../../shared/download'
-import { installWebRequest } from '../webRequest'
+import type { DownloadAddRequest, DownloadTask, EngineInfo, EngineMode } from '../../shared/download'
+import { installAdblockOnly, installWebRequest } from '../webRequest'
 import { COSMETIC_CSS } from '../adblock/cosmetic'
 import { cleanStaleCookiesSync, collectCookies } from '../ytdlp/cookies'
 import { YtdlpFlow } from '../ytdlp/flow'
@@ -21,9 +21,12 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { JsonStore } from '../store'
-import { TabManager } from './tabs'
+import { t, type I18nKey } from '../../shared/i18n'
+import { INCOGNITO_PARTITION, TabManager, type SessionTab } from './tabs'
+import { computeSuggestions } from './suggest'
+import { registerPlayer } from '../player'
 import { BrowseHistory } from './browseHistory'
-import { HOME_URL } from './urls'
+import { HOME_URL, isOpenableUrl, searchUrl } from './urls'
 import { buildChromeUserAgent } from '../ua'
 import {
   BOOKMARKS_HEIGHT,
@@ -63,8 +66,9 @@ export function createShell(): BaseWindow {
   chrome.webContents.on('will-navigate', (e) => e.preventDefault())
 
   let barOpen = false
+  let playerFs = false // ichki pleyer to'liq ekranda: tab paneli yashirin
   const chromeHeight = (): number =>
-    TABS_HEIGHT + TOOLBAR_HEIGHT + (barOpen ? BOOKMARKS_HEIGHT : 0)
+    playerFs ? 0 : TABS_HEIGHT + TOOLBAR_HEIGHT + (barOpen ? BOOKMARKS_HEIGHT : 0)
 
   const layoutChrome = (): void => {
     const { width } = win.getContentBounds()
@@ -127,6 +131,9 @@ export function createShell(): BaseWindow {
   }
   const modal = makeOverlayView('modal')
   const indicator = makeOverlayView('indicator')
+  // Manzil satri tavsiyalari: manzil satri ostidagi shaffof ko'rinish (chrome ko'rinishi past, ro'yxat sig'maydi)
+  const suggestView = makeOverlayView('suggest')
+  let suggestShown = false
   let modalShown = false
   let indicatorShown = false
   let pendingModal: ModalMessage | null = null
@@ -143,7 +150,14 @@ export function createShell(): BaseWindow {
   // Tab almashganda yangi tab view'i ustiga chiqib qoladi — qayta tepaga ko'taramiz
   const raise = (): void => {
     if (indicatorShown) win.contentView.addChildView(indicator)
+    if (suggestShown) win.contentView.addChildView(suggestView)
     if (modalShown) win.contentView.addChildView(modal)
+  }
+  const hideSuggest = (): void => {
+    if (!suggestShown) return
+    suggestShown = false
+    suggestView.setVisible(false)
+    if (!suggestView.webContents.isDestroyed()) suggestView.webContents.send('suggest:data', null)
   }
   const showModal = (m: ModalMessage): void => {
     pendingModal = m
@@ -170,11 +184,16 @@ export function createShell(): BaseWindow {
     }
   }
 
+  const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock'])
   const capture = new CaptureService(session.defaultSession, () => settings.get().lang)
   const adblockOn = (): boolean => settings.get().adblock !== false
   installWebRequest(session.defaultSession, capture.sniffer, adblockOn)
+  // Maxfiy tablar: xotiradagi session; ushlagichsiz (hujjat: ish.md), reklama bloklash va ruxsatlar bir xil
+  const privSes = session.fromPartition(INCOGNITO_PARTITION)
+  installAdblockOnly(privSes, adblockOn)
+  privSes.setPermissionRequestHandler((_wc, perm, cb) => cb(SAFE_PERMS.has(perm)))
+  privSes.setPermissionCheckHandler((_wc, perm) => SAFE_PERMS.has(perm))
   // Ruxsatlar sukut bo'yicha rad etiladi (bildirishnoma, geolokatsiya, kamera va h.k.); faqat zararsizlari ruxsat
-  const SAFE_PERMS = new Set(['fullscreen', 'clipboard-sanitized-write', 'pointerLock', 'keyboardLock'])
   session.defaultSession.setPermissionRequestHandler((_wc, perm, cb) => cb(SAFE_PERMS.has(perm)))
   session.defaultSession.setPermissionCheckHandler((_wc, perm) => SAFE_PERMS.has(perm))
   ipcMain.handle('adblock:get', () => adblockOn())
@@ -186,6 +205,10 @@ export function createShell(): BaseWindow {
   if (process.env['OQIM_E2E']) Object.assign(globalThis, {
       __capture: capture,
       __queueList: () => queue.list(),
+      __ytdlpOpen: (force?: boolean) => {
+        const id = tabs.active?.id
+        if (id != null && !tabs.activeInternal) flow.open(id, force === true)
+      },
       __webContents: webContents,
       __ui: () => ({ modalShown, indicatorShown, modal: modal.getBounds(), indicator: indicator.getBounds(), win: win.getContentBounds() })
     })
@@ -217,7 +240,49 @@ export function createShell(): BaseWindow {
   queue.load()
   app.on('before-quit', () => queue.saveNow())
   registerDownloadIpc(queue, () => uiContents())
-  const tabs = new TabManager(win, () => settings.get().lang, push, {
+  const sessionFile = join(app.getPath('userData'), 'session.json')
+  const sessionOn = process.env['OQIM_TEST'] !== '1'
+  let sessionClosing = false
+  let sessionTimer: NodeJS.Timeout | null = null
+  const saveSession = (): void => {
+    if (!sessionOn || sessionClosing) return
+    try {
+      const tmp = `${sessionFile}.tmp`
+      writeFileSync(tmp, JSON.stringify(tabs.sessionSnapshot()), 'utf8')
+      renameSync(tmp, sessionFile)
+    } catch {
+      /* disk xatosi: keyingi safar */
+    }
+  }
+  const loadSession = (): { tabs: SessionTab[]; active: number } | null => {
+    try {
+      const p = JSON.parse(readFileSync(sessionFile, 'utf8')) as { tabs?: unknown; active?: unknown }
+      if (!Array.isArray(p.tabs)) return null
+      const list = p.tabs
+        .filter((x): x is SessionTab => !!x && typeof x.url === 'string' && isOpenableUrl(x.url))
+        .slice(0, 30)
+      return { tabs: list, active: typeof p.active === 'number' && p.active >= 0 && p.active < list.length ? p.active : 0 }
+    } catch {
+      return null
+    }
+  }
+  const onTabsChanged = (): void => {
+    push()
+    if (sessionOn && !sessionTimer) {
+      sessionTimer = setTimeout(() => {
+        sessionTimer = null
+        saveSession()
+      }, 2000)
+    }
+  }
+  const tabs = new TabManager(win, () => settings.get().lang, onTabsChanged, {
+    hasCaptured: (id) => capture.sniffer.list(id).length > 0,
+    onVideoDownload: (id, viaSite) => {
+      if (modalShown) return
+      const entries = capture.sniffer.list(id)
+      if (!viaSite && entries.length) capture.onOpen(id, entries)
+      else flow.open(id)
+    },
     onCreated: (id, wc) => capture.attach(id, wc),
     onClosed: (id) => capture.detach(id),
     onSwitched: () => raise(),
@@ -229,6 +294,12 @@ export function createShell(): BaseWindow {
   win.contentView.addChildView(chrome)
   win.contentView.addChildView(modal)
   win.contentView.addChildView(indicator)
+  win.contentView.addChildView(suggestView)
+  win.on('close', () => {
+    if (sessionTimer) clearTimeout(sessionTimer)
+    saveSession()
+    sessionClosing = true
+  })
   win.on('resize', () => {
     layoutChrome()
     layoutOverlays()
@@ -246,6 +317,45 @@ export function createShell(): BaseWindow {
   ipcMain.on('tab:new', () => tabs.create())
   ipcMain.on('tab:close', (_e, id: number) => tabs.close(id))
   ipcMain.on('tab:switch', (_e, id: number) => tabs.switchTo(id))
+  ipcMain.on('tab:new-private', () => tabs.create(undefined, true, true))
+  ipcMain.on('tab:move', (e, id: unknown, to: unknown) => {
+    if (e.sender.id === chrome.webContents.id && typeof id === 'number' && typeof to === 'number') tabs.move(id, to)
+  })
+  ipcMain.on('tab:menu', (e, id: unknown) => {
+    if (e.sender.id === chrome.webContents.id) tabs.showTabMenu(typeof id === 'number' ? id : null)
+  })
+  // ---------- manzil satri tavsiyalari ----------
+  ipcMain.handle('suggest:query', (e, text: unknown) => {
+    if (e.sender.id !== chrome.webContents.id || typeof text !== 'string') return []
+    const lang = settings.get().lang
+    return computeSuggestions(text.slice(0, 300), browse.get().slice(0, 2000), bookmarks.get(), t(lang, 'suggest.search'), searchUrl)
+  })
+  ipcMain.on('suggest:show', (e, raw: unknown) => {
+    if (e.sender.id !== chrome.webContents.id) return
+    const r = raw as { items?: unknown; selected?: unknown; x?: unknown; y?: unknown; width?: unknown } | null
+    if (!r || !Array.isArray(r.items) || r.items.length === 0 || r.items.length > 10) return hideSuggest()
+    const num = (v: unknown, d: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : d)
+    const { width: ww, height: wh } = win.getContentBounds()
+    const x = Math.max(0, Math.round(num(r.x, 0)))
+    const y = Math.max(0, Math.round(num(r.y, TABS_HEIGHT + TOOLBAR_HEIGHT)))
+    const w = Math.max(240, Math.min(Math.round(num(r.width, 600)), ww - x))
+    const h = Math.min(r.items.length * 46 + 16, wh - y)
+    suggestView.setBounds({ x, y, width: w, height: h })
+    suggestShown = true
+    suggestView.setVisible(true)
+    win.contentView.addChildView(suggestView)
+    raise()
+    suggestView.webContents.send('suggest:data', { items: r.items, selected: num(r.selected, 0) })
+  })
+  ipcMain.on('suggest:hide', (e) => {
+    if (e.sender.id === chrome.webContents.id) hideSuggest()
+  })
+  ipcMain.on('suggest:pick', (e, url: unknown) => {
+    if (e.sender.id !== suggestView.webContents.id || typeof url !== 'string') return
+    hideSuggest()
+    tabs.go(url)
+    if (!chrome.webContents.isDestroyed()) chrome.webContents.send('suggest:picked')
+  })
   ipcMain.on('nav:home', () => tabs.home())
   ipcMain.handle('browse:get', () => browse.get())
   ipcMain.handle('browse:remove', (_e, id: unknown) => {
@@ -255,9 +365,22 @@ export function createShell(): BaseWindow {
   ipcMain.on('tab:translate', (_e, lang: TranslateLang) => {
     if (['uz', 'ru', 'en', 'orig'].includes(lang)) void tabs.translateActive(lang)
   })
+  // Toolbar tugmalari ostidagi tizim menyusi (chrome ko'rinishi past, HTML ro'yxat sig'maydi)
+  ipcMain.on('ui:menu', (e, kind: unknown, x: unknown, y: unknown) => {
+    if (e.sender.id !== chrome.webContents.id || kind !== 'translate') return
+    const lang = settings.get().lang
+    const disabled = !tabs.active || tabs.activeInternal
+    const item = (l: TranslateLang): Electron.MenuItemConstructorOptions => ({
+      label: t(lang, `nav.translate.${l}` as I18nKey),
+      enabled: !disabled,
+      click: () => void tabs.translateActive(l)
+    })
+    const menu = Menu.buildFromTemplate([item('uz'), item('ru'), item('en'), { type: 'separator' }, item('orig')])
+    menu.popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
+  })
   ipcMain.on('bookmark:toggle', () => {
     const tab = tabs.active
-    if (!tab || tabs.activeInternal) return
+    if (!tab || tabs.activeInternal || tab.incognito) return
     const url = tabs.displayUrl(tab)
     if (!url) return
     const list = bookmarks.get()
@@ -306,6 +429,19 @@ export function createShell(): BaseWindow {
   ipcMain.on('ui:open-internal', (_e, page: unknown, id: unknown) => {
     if (INTERNAL.includes(page as InternalPage)) tabs.openInternal(page as InternalPage, typeof id === 'string' ? id : undefined)
   })
+  // Takror yuklashni oldini olish: bir xil video yuklangan bo'lsa pleyerda, yuklanayotgan bo'lsa Yuklashlar tabida ko'rsatiladi
+  const openExisting = (t: DownloadTask): void => {
+    if (t.status === 'done' && history.get().some((h) => h.id === t.id)) tabs.openInternal('player', t.id)
+    else tabs.openInternal('downloads')
+  }
+  const addDeduped = (req: DownloadAddRequest, allowDuplicate = false): DownloadTask => {
+    const dup = allowDuplicate ? undefined : findDuplicate(queue.list(), req)
+    if (dup) {
+      openExisting(dup)
+      return dup
+    }
+    return queue.add(req)
+  }
   const flow = new YtdlpFlow({
     show: showModal,
     hide: hideModal,
@@ -315,7 +451,8 @@ export function createShell(): BaseWindow {
     bins: () => ensureBinaries((e) => broadcast('download:binaries', e), undefined, { engineMode: settings.get().engineMode }),
     env: pageEnv,
     canMerge,
-    add: (req) => queue.add(req)
+    add: (req) => addDeduped(req),
+    looksLikeVideo: (id) => capture.looksLikeVideo(id)
   })
   ipcMain.on('modal:close', () => {
     hideModal()
@@ -324,11 +461,11 @@ export function createShell(): BaseWindow {
   capture.onYtdlp = (tabId) => {
     if (!modalShown) flow.open(tabId)
   }
-  ipcMain.on('ytdlp:open', (e) => {
-    // toolbar (chrome) yoki xato oynasidagi "Qayta urinish" (modal) dan
-    if (e.sender.id !== chrome.webContents.id && e.sender.id !== modal.webContents.id) return
+  ipcMain.on('ytdlp:open', (e, force: unknown) => {
+    // faqat xato oynasidagi "Qayta urinish" / "Baribir urinish" (modal) dan; "baribir" video belgisi tekshiruvini o'tkazib yuboradi
+    if (e.sender.id !== modal.webContents.id) return
     const id = tabs.active?.id
-    if (id != null && !tabs.activeInternal) flow.open(id)
+    if (id != null && !tabs.activeInternal) flow.open(id, force === true)
   })
   ipcMain.handle('ytdlp:start', (e, raw: unknown) => {
     if (e.sender.id !== modal.webContents.id) return null
@@ -352,7 +489,7 @@ export function createShell(): BaseWindow {
     } catch {
       host = ''
     }
-    showModal({ kind: 'quality', offer: buildOffer(tabId, info?.title || host, info?.url ?? '', entries) })
+    showModal({ kind: 'quality', offer: buildOffer(tabId, info?.title || host, info?.url ?? '', entries, (req) => findDuplicate(queue.list(), req)) })
   }
   ipcMain.handle('quality:start', (e, raw: unknown) => {
     if (e.sender.id !== modal.webContents.id) return null
@@ -363,14 +500,15 @@ export function createShell(): BaseWindow {
       entryId: r.entryId,
       optionIdx: Number(r.optionIdx) || 0,
       audioIdx: typeof r.audioIdx === 'number' ? r.audioIdx : null,
-      force: r.force === true
+      force: r.force === true,
+      allowDuplicate: r.allowDuplicate === true
     }
     const entry = capture.entryById(sel.tabId, sel.entryId)
     if (!entry || (entry.drm && !sel.force)) return null
     const info = tabs.infoOf(sel.tabId)
     const req = buildRequest(entry, sel, info?.title ?? '', info?.url ?? '')
     if (!req) return null
-    const task = queue.add(req)
+    const task = addDeduped(req, sel.allowDuplicate)
     hideModal()
     return redact(task)
   })
@@ -379,7 +517,8 @@ export function createShell(): BaseWindow {
     const r = raw as { tabId?: unknown; entryId?: unknown } | null
     if (!r || typeof r.entryId !== 'string' || typeof r.tabId !== 'number') return { ok: false, error: 'bad request' }
     const res = await capture.refreshEntry(r.tabId, r.entryId)
-    return res.ok ? { ok: true, entry: toQualityEntry(res.entry) } : res
+    const info = tabs.infoOf(r.tabId)
+    return res.ok ? { ok: true, entry: toQualityEntry(res.entry, (q) => findDuplicate(queue.list(), q), info?.title ?? '', info?.url ?? '') } : res
   })
   queue.on('progress', (ev: { id: string; status: string }) => {
     setIndicator(queue.list().some((x) => x.status === 'active' || x.status === 'queued'))
@@ -417,11 +556,17 @@ export function createShell(): BaseWindow {
     const file = historyFile(id)
     return file ? (await shell.openPath(file)) === '' : false
   })
-  // Ichki pleyer: oqim-media://file/<tarix id> — faqat tarixdagi mavjud fayllar, Range bilan
-  protocol.handle('oqim-media', (req) => {
-    const file = historyFile(decodeURIComponent(new URL(req.url).pathname.slice(1)))
-    if (!file) return new Response('not found', { status: 404 })
-    return net.fetch(pathToFileURL(file).toString(), { headers: req.headers, bypassCustomProtocolHandlers: true })
+  // Ichki pleyer (oqim-media protokoli, subtitr, remux, sozlamalar): src/main/player/
+  registerPlayer({
+    win,
+    history: () => history.get(),
+    downloadDir: () => settings.get().downloadDir ?? defaultDir(),
+    setFullscreen: (on) => {
+      playerFs = on
+      chrome.setVisible(!on)
+      win.setFullScreen(on)
+      layoutChrome()
+    }
   })
 
   // ---------- sozlamalar ----------
@@ -432,7 +577,13 @@ export function createShell(): BaseWindow {
   }
   ipcMain.handle('settings:full', view)
   ipcMain.handle('settings:save', (_e, patch: unknown) => {
-    const p = (patch ?? {}) as { fileTemplate?: unknown }
+    const p = (patch ?? {}) as { fileTemplate?: unknown; speedLimitKBps?: unknown; restoreSession?: unknown }
+    if (typeof p.restoreSession === 'boolean') settings.set({ ...settings.get(), restoreSession: p.restoreSession })
+    if ('speedLimitKBps' in p) {
+      const v = p.speedLimitKBps
+      if (v === null) settings.set({ ...settings.get(), speedLimitKBps: null })
+      else if (typeof v === 'number' && Number.isInteger(v) && v >= 50 && v <= 1_000_000) settings.set({ ...settings.get(), speedLimitKBps: v })
+    }
     if (typeof p.fileTemplate === 'string') {
       const tpl = p.fileTemplate.trim().slice(0, 120)
       settings.set({ ...settings.get(), fileTemplate: /\{(sayt|sarlavha|sana)\}/.test(tpl) ? tpl : DEFAULT_SETTINGS.fileTemplate })
@@ -483,7 +634,9 @@ export function createShell(): BaseWindow {
   if (!settings.get().firstRunAck && process.env['OQIM_TEST'] !== '1') showModal({ kind: 'firstrun' })
 
   layoutChrome()
-  tabs.create(HOME_URL)
+  const restored = settings.get().restoreSession !== false && sessionOn ? loadSession() : null
+  if (restored && restored.tabs.length > 0) restored.tabs.forEach((x, i) => tabs.create(x.url, i === restored.active))
+  else tabs.create(HOME_URL)
   win.show()
   return win
 }

@@ -28,6 +28,15 @@ export function fmtSpeed(lang: Lang, bps: number): string {
   return mb >= 1 ? `${mb.toFixed(1)} ${t(lang, 'unit.mbs')}` : `${(bps / 1024).toFixed(0)} ${t(lang, 'unit.kbs')}`
 }
 
+/** Qolgan vaqt: "45 s", "3 daq", "1 soat 5 daq" */
+export function fmtEta(lang: Lang, sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return ''
+  if (sec < 60) return `${Math.ceil(sec)} ${t(lang, 'unit.sec')}`
+  const min = Math.round(sec / 60)
+  if (min < 60) return `${min} ${t(lang, 'unit.min')}`
+  return `${Math.floor(min / 60)} ${t(lang, 'unit.hour')} ${min % 60} ${t(lang, 'unit.min')}`
+}
+
 export const isLive = (s: DownloadTask['status']): boolean => s === 'active' || s === 'queued'
 export const isFinished = (s: DownloadTask['status']): boolean => s === 'done' || s === 'cancelled'
 
@@ -62,7 +71,11 @@ export function useDownloads(): { tasks: DownloadTask[]; engine: EngineInfo | nu
         next[i] = { ...prev[i], ...e }
         return next
       })
-    const offs = [api.onDownloadProgress(merge), api.onEngine((e) => setEngine(e))]
+    const offs = [
+      api.onDownloadProgress(merge),
+      api.onEngine((e) => setEngine(e)),
+      api.onDownloadsCleared(() => void api.downloadList().then((l) => alive && setTasks(l)))
+    ]
     return () => {
       alive = false
       offs.forEach((o) => o())

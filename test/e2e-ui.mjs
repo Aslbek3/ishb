@@ -16,7 +16,7 @@ startWatchdog(25 * 60_000, 'e2e-ui')
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const appDir = process.env.OQIM_APP_DIR || root
 const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const BIN = process.env.OQIM_TEST_BINDIR || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin'
+const BIN = process.env.OQIM_TEST_BINDIR || join(root, '.test-bin')
 const CDP = 9336
 const INSPECT = 9337
 let M = '' // startServers() dan keyin to'ldiriladi (port OS tomonidan beriladi)
@@ -182,11 +182,13 @@ try {
     assert.ok(hist.length <= 100)
   })
 
-  await test('7. pleyer: "Ochish" → <video controls>, fayl oqim-media orqali Range bilan beriladi', async () => {
+  await test('7. pleyer: "Ochish" → <video> (o‘z boshqaruv paneli), fayl oqim-media orqali Range bilan beriladi', async () => {
     assert.ok(await at(isPage('history'), `(() => { const r = document.querySelector('[data-testid=hist-row][data-status=done] [data-act=open]'); r.click(); return true })()`))
     await waitFor(() => find(isPage('player')), 10000, 'pleyer tabi')
     const v = await waitFor(() => at(isPage('player'), `(() => { const v = document.querySelector('video'); return v && { controls: v.controls, src: v.src } })()`), 10000, 'video')
-    assert.equal(v.controls, true)
+    assert.equal(v.controls, false) // standart panel o‘rniga o‘zimiznikasi
+    // sinov fayli sintetik: dekodlanmasa pleyer xato oynasini ko'rsatadi, aks holda boshqaruv paneli chiqadi
+    await waitFor(() => at(isPage('player'), `!!document.querySelector('[data-testid=player-controls], [data-testid=player-error]')`), 10000, 'boshqaruv paneli yoki xato oynasi')
     assert.ok(v.src.startsWith('oqim-media://file/'), v.src)
     // protokol Range bilan beradi: brauzer metadata'ni o'qiy olishi kerak (dekodlash emas, konteyner)
     const m = await waitFor(() => at(isPage('player'), `(() => { const v = document.querySelector('video'); return v.readyState >= 1 ? { d: v.duration } : (v.error ? { err: v.error.code, msg: v.error.message } : false) })()`), 20000, 'video metadata')
@@ -204,11 +206,17 @@ try {
     const t = await waitTask((x) => x.status === 'done' && x.outputPath.endsWith('.ts'), 240000, '.ts done')
     await waitFor(async () => (await chrome('window.oqim.historyGet()')).some((h) => h.id === t.id), 10000, 'tarixga tushishi')
     await chrome(`window.oqim.openInternal('player', ${JSON.stringify(t.id)})`)
-    const s = await waitFor(async () => { const p = (await targets()).filter((x) => x.url.includes('page=player') && x.url.includes(t.id))[0]; const r = p && (await evalAt(p.webSocketDebuggerUrl, 'JSON.stringify({ warn: !!document.querySelector("[data-testid=ts-warning]"), video: !!document.querySelector("video"), ext: [...document.querySelectorAll("button")].map(b => b.textContent) })')); return r && JSON.parse(r).warn && r }, 15000, 'ts pleyer')
+    // ffmpeg ishlamasa: ogohlantirish + tashqi pleyer tugmasi; ishlasa: .ts mp4 ga o‘tkazilib video ochiladi
+    const eng = await chrome('window.oqim.engineInfo()')
+    const ffOk = !!eng && eng.ffmpeg === 'ok' && eng.remuxEngine === 'ffmpeg'
+    const s = await waitFor(async () => { const p = (await targets()).filter((x) => x.url.includes('page=player') && x.url.includes(t.id))[0]; const r = p && (await evalAt(p.webSocketDebuggerUrl, 'JSON.stringify({ warn: !!document.querySelector("[data-testid=ts-warning]"), video: !!document.querySelector("video"), ext: [...document.querySelectorAll("button")].map(b => b.textContent.trim()) })')); return r && (JSON.parse(r).warn || (ffOk && JSON.parse(r).video)) && r }, 15000, 'ts pleyer')
     const j = JSON.parse(s)
-    assert.equal(j.warn, true)
-    assert.equal(j.video, false)
-    assert.ok(j.ext.includes('Tashqi pleyerda ochish'))
+    if (ffOk) assert.equal(j.video, true)
+    else {
+      assert.equal(j.warn, true)
+      assert.equal(j.video, false)
+      assert.ok(j.ext.includes('Tashqi pleyerda ochish'))
+    }
   })
 
   await test('9. sozlamalar: papka, shablon, engineMode, binar holati, yt-dlp versiyasi, banner', async () => {
@@ -217,7 +225,7 @@ try {
     const st = (expr) => at(isPage('settings'), expr)
     const s = await waitFor(async () => { const x = await st(text); return /\d{4}\.\d+\.\d+/.test(x) && x }, 60000, 'yt-dlp versiyasi')
     const low = s.toLowerCase()
-    for (const k of ['Yuklash papkasi', 'Fayl nomi shabloni', 'ffmpeg rejimi', 'Qayta tekshirish', 'Eslatmani qayta ko‘rsatish']) assert.ok(low.includes(k.toLowerCase()), k + ' :: ' + s)
+    for (const k of ['Yuklash papkasi', 'Fayl nomi shabloni', 'Video birlashtirish (ffmpeg)', 'Qayta tekshirish', 'Eslatmani qayta ko‘rsatish']) assert.ok(low.includes(k.toLowerCase()), k + ' :: ' + s)
     assert.ok(s.includes('bloklangan'), 'ffmpeg holati: ' + s)
     assert.ok(s.includes('ffmpeg ishlamaydi, zaxira rejim. HEVC videolar mp4 bo‘lmaydi.'))
     const v = await chrome(`window.oqim.saveSettings({ fileTemplate: '{sayt} - {sarlavha}' })`)

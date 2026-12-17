@@ -14,7 +14,7 @@ startWatchdog(4 * 60_000, 'e2e-probe')
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 const appDir = process.env.OQIM_APP_DIR || root
 const electron = join(root, 'node_modules/electron/dist', process.platform === 'win32' ? 'electron.exe' : 'electron')
-const BIN = process.env.OQIM_TEST_BINDIR || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin'
+const BIN = process.env.OQIM_TEST_BINDIR || join(root, '.test-bin')
 const CDP = 9340
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 if (!existsSync(join(BIN, 'ffmpeg.exe')) || !existsSync(join(BIN, 'ffprobe.exe')) || !existsSync(join(BIN, 'yt-dlp.exe'))) {
