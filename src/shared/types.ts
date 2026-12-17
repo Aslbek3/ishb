@@ -149,7 +149,8 @@ export interface OqimApi {
   /** Havola muddati tugaganda playlistni main'da qayta yuklab, sifatlar ro'yxatini yangilaydi */
   refreshQuality(req: QualityRefresh): Promise<QualityRefreshResult>
   /** Joriy sahifani to'liq manzil bilan yt-dlp'ga berish (format oynasini ochadi) */
-  ytdlpOpen(): void
+  /** Xato oynasidan qayta urinish; force — video belgisi tekshiruvini o'tkazib yuborish */
+  ytdlpOpen(force?: boolean): void
   ytdlpStart(req: YtdlpStart): Promise<DownloadTask | null>
   /** LOGIN_REQUIRED: saytni yangi tabda ochadi va oynani yopadi */
   ytdlpOpenSite(): void

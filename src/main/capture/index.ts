@@ -1,3 +1,4 @@
+import { pageLooksLikeVideo } from './videoHint'
 import { ipcMain, type Session, type WebContents } from 'electron'
 import { HOOK_CHANNEL, type HookRecord } from '../../shared/capture'
 import type { Lang } from '../../shared/i18n'
@@ -90,6 +91,12 @@ export class CaptureService {
     wc.on('did-frame-finish-load', () => this.refresh(tabId))
   }
 
+  /** Sahifa video sahifasiga o'xshaydimi (yt-dlp taklifi/urinishi mantiqiymi). */
+  looksLikeVideo(tabId: number): Promise<boolean> {
+    const wc = this.contents.get(tabId)
+    return wc ? pageLooksLikeVideo(wc) : Promise.resolve(true)
+  }
+
   detach(tabId: number): void {
     const wc = this.contents.get(tabId)
     if (wc) this.tabByWc.delete(wc.id)
@@ -117,8 +124,12 @@ export class CaptureService {
       setTimeout(() => {
         this.suggestTimers.delete(tabId)
         if (this.sniffer.list(tabId).length === 0) {
-          this.suggested.add(tabId)
-          this.refresh(tabId)
+          // taklif faqat video bo'lishi mumkin sahifalarda (Google kabi oddiy sahifalarda chiqmaydi)
+          void this.looksLikeVideo(tabId).then((ok) => {
+            if (!ok || this.sniffer.list(tabId).length > 0 || this.contents.get(tabId) !== wc) return
+            this.suggested.add(tabId)
+            this.refresh(tabId)
+          })
         }
       }, CaptureService.SUGGEST_AFTER_MS)
     )

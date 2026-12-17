@@ -210,7 +210,7 @@ export async function listPageFormats(o: ListOptions): Promise<YtListing> {
       try {
         f = await formats
       } catch (e) {
-        if (timedOut) throw new OqimError(ErrorCode.YTDLP_FAIL, 'yt-dlp javob bermadi (vaqt tugadi)')
+        if (timedOut) throw new OqimError(ErrorCode.TIMEOUT, 'yt-dlp javob bermadi (vaqt tugadi)')
         throw e
       }
       const p = await probe

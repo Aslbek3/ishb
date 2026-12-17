@@ -49,8 +49,9 @@ const closeModal = async () => {
   await chrome('window.oqim.modalClose()').catch(() => undefined)
   await waitFor(async () => !(await ui()).modalShown, 10000, 'oyna yopilishi')
 }
-const openViaToolbar = async () => {
-  assert.ok(await chrome(click('[data-testid=ytdlp-btn]')), 'toolbar tugmasi yo‘q')
+// toolbar tugmasi olib tashlangan: oyna taklif tugmasi, o'ng tugma menyusi yoki xato oynasidan ochiladi; testlarda main'dagi tayyor yo'l
+const openViaToolbar = async (force = false) => {
+  await mainEval(`__ytdlpOpen(${force})`)
   await waitFor(async () => (await ui()).modalShown, 10000, 'oyna ochilishi')
 }
 
@@ -105,7 +106,7 @@ try {
     await closeModal()
   })
 
-  await test('2. toolbar tugmasi → format oynasi (yuklanmoqda → tayyor); Bekor yopadi', async () => {
+  await test('2. qo‘lda ochish → format oynasi (yuklanmoqda → tayyor); Bekor yopadi', async () => {
     await openViaToolbar()
     await waitFor(async () => ['loading', 'ready'].includes(await phase()), 10000, 'oyna')
     await waitFor(async () => (await phase()) === 'ready', 90000, 'formatlar')
@@ -137,11 +138,20 @@ try {
     assert.equal(t.status, 'done', JSON.stringify([t.errorCode, t.errorDetail]))
   })
 
-  await test('6. video yo‘q sahifa: SITE_UNSUPPORTED o‘zbekcha matn bilan', async () => {
+  await test('6. video yo‘q sahifa: avval NO_VIDEO (yt-dlp ishlamaydi), "Baribir urinish" bilan SITE_UNSUPPORTED', async () => {
     await go(`${M}/nothing.html`)
     await waitFor(async () => (await chrome('window.oqim.getState()')).tabs.some((t) => t.url === `${M}/nothing.html` && !t.loading), 30000, 'sahifa')
+    // video belgisi yo'q sahifada 8 soniyadan keyin ham pastdagi taklif tugmasi chiqmaydi
+    await sleep(11000)
+    const sug = await at((u) => u.startsWith(M) && u.includes('nothing'), `(() => { const o = document[Symbol.for('oqim.overlay')]; return !!(o && o.host.style.display !== 'none' && o.wrap.querySelector('.sug')) })()`)
+    assert.equal(sug, false, 'video yo‘q sahifada taklif chiqmasligi kerak')
     await openViaToolbar()
-    await waitFor(async () => (await phase()) === 'error', 90000, 'xato holati')
+    await waitFor(async () => (await phase()) === 'error', 20000, 'NO_VIDEO holati')
+    assert.equal(await modal(`document.querySelector('[data-testid=ytdlp-dialog]').dataset.code`), 'NO_VIDEO')
+    assert.ok((await modal(text)).includes('Bu sahifada video topilmadi'))
+    assert.ok(await modal(click('[data-testid=ytdlp-force]')))
+    await waitFor(async () => (await phase()) === 'loading' || (await phase()) === 'error', 10000, 'qayta urinish')
+    await waitFor(async () => (await phase()) === 'error' && (await modal(`document.querySelector('[data-testid=ytdlp-dialog]').dataset.code`)) !== 'NO_VIDEO', 90000, 'xato holati')
     assert.equal(await modal(`document.querySelector('[data-testid=ytdlp-dialog]').dataset.code`), 'SITE_UNSUPPORTED')
     assert.ok((await modal(text)).includes('Bu sayt qo‘llab-quvvatlanmaydi'))
     await closeModal()
@@ -150,7 +160,7 @@ try {
   await test('7. 403 sahifa: LOGIN_REQUIRED, "Saytni ochish" yangi tab ochadi', async () => {
     await go(`${M}/forbidden-page.html`)
     await waitFor(async () => (await chrome('window.oqim.getState()')).tabs.some((t) => t.url === `${M}/forbidden-page.html` && !t.loading), 30000, 'sahifa')
-    await openViaToolbar()
+    await openViaToolbar(true)
     await waitFor(async () => (await phase()) === 'error', 90000, 'xato holati')
     assert.equal(await modal(`document.querySelector('[data-testid=ytdlp-dialog]').dataset.code`), 'LOGIN_REQUIRED')
     assert.ok((await modal(text)).includes('Saytga kirib, keyin qayta urinib ko‘ring'))
@@ -163,7 +173,7 @@ try {
   await test('8. ichki sahifada (oqim://downloads) yt-dlp oynasi ochilmaydi', async () => {
     await chrome(`window.oqim.openInternal('downloads')`)
     await waitFor(() => find(isPage('downloads')), 10000, 'tab')
-    await chrome(click('[data-testid=ytdlp-btn]'))
+    await mainEval('__ytdlpOpen(false)')
     await sleep(1200)
     assert.equal((await ui()).modalShown, false)
   })

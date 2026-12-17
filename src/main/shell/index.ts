@@ -205,6 +205,10 @@ export function createShell(): BaseWindow {
   if (process.env['OQIM_E2E']) Object.assign(globalThis, {
       __capture: capture,
       __queueList: () => queue.list(),
+      __ytdlpOpen: (force?: boolean) => {
+        const id = tabs.active?.id
+        if (id != null && !tabs.activeInternal) flow.open(id, force === true)
+      },
       __webContents: webContents,
       __ui: () => ({ modalShown, indicatorShown, modal: modal.getBounds(), indicator: indicator.getBounds(), win: win.getContentBounds() })
     })
@@ -447,7 +451,8 @@ export function createShell(): BaseWindow {
     bins: () => ensureBinaries((e) => broadcast('download:binaries', e), undefined, { engineMode: settings.get().engineMode }),
     env: pageEnv,
     canMerge,
-    add: (req) => addDeduped(req)
+    add: (req) => addDeduped(req),
+    looksLikeVideo: (id) => capture.looksLikeVideo(id)
   })
   ipcMain.on('modal:close', () => {
     hideModal()
@@ -456,11 +461,11 @@ export function createShell(): BaseWindow {
   capture.onYtdlp = (tabId) => {
     if (!modalShown) flow.open(tabId)
   }
-  ipcMain.on('ytdlp:open', (e) => {
-    // toolbar (chrome) yoki xato oynasidagi "Qayta urinish" (modal) dan
-    if (e.sender.id !== chrome.webContents.id && e.sender.id !== modal.webContents.id) return
+  ipcMain.on('ytdlp:open', (e, force: unknown) => {
+    // faqat xato oynasidagi "Qayta urinish" / "Baribir urinish" (modal) dan; "baribir" video belgisi tekshiruvini o'tkazib yuboradi
+    if (e.sender.id !== modal.webContents.id) return
     const id = tabs.active?.id
-    if (id != null && !tabs.activeInternal) flow.open(id)
+    if (id != null && !tabs.activeInternal) flow.open(id, force === true)
   })
   ipcMain.handle('ytdlp:start', (e, raw: unknown) => {
     if (e.sender.id !== modal.webContents.id) return null

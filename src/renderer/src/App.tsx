@@ -283,17 +283,6 @@ export default function App(): React.JSX.Element {
           )}
         </div>
         <button
-          className="grab-btn"
-          data-testid="ytdlp-btn"
-          aria-label={tr('toolbar.ytdlp')}
-          title={tr('toolbar.ytdlp')}
-          disabled={isInternal}
-          onClick={() => window.oqim.ytdlpOpen()}
-        >
-          <Icon name="grab" size={18} />
-          <span>{tr('toolbar.grab')}</span>
-        </button>
-        <button
           className={'icon-btn' + (activeCount > 0 ? ' busy' : '')}
           data-testid="open-downloads"
           aria-label={tr('downloads.title')}

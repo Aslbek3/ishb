@@ -221,6 +221,10 @@ function Ytdlp({ state, lang }: { state: YtdlpModalState; lang: Lang }): React.J
             <button className="dl-btn primary" onClick={() => window.oqim.ytdlpOpenSite()} data-testid="ytdlp-open-site">
               {tr('ytdlp.openSite')}
             </button>
+          ) : state.code === 'NO_VIDEO' ? (
+            <button className="dl-btn" onClick={() => window.oqim.ytdlpOpen(true)} data-testid="ytdlp-force">
+              {tr('ytdlp.force')}
+            </button>
           ) : (
             <button className="dl-btn" onClick={() => window.oqim.ytdlpOpen()} data-testid="ytdlp-retry">
               {tr('ytdlp.retry')}

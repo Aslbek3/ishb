@@ -53,9 +53,6 @@ input { font: inherit; user-select: text; -webkit-user-select: text; }
 .star-btn:hover { background: #dde2ea; color: #3d4450; }
 .star-btn.on { color: #f5a524; }
 
-.grab-btn { flex: none; height: 34px; display: inline-flex; align-items: center; gap: 7px; padding: 0 14px 0 11px; margin-right: 4px; border-radius: 17px; background: #2a6df4; color: #fff; font-size: 13.5px; font-weight: 600; box-shadow: 0 1px 2px rgba(42, 109, 244, 0.35); transition: background 0.12s; }
-.grab-btn:hover:not(:disabled) { background: #1d57cc; }
-.grab-btn:disabled { background: #b9c3d3; box-shadow: none; cursor: default; }
 .icon-btn:focus-visible, .tr-btn:focus-visible, .dl-btn:focus-visible, .grab-btn:focus-visible, .star-btn:focus-visible, .tab-close:focus-visible { outline: 2px solid #2a6df4; outline-offset: 1px; }
 
 .badge-count { position: absolute; top: 2px; right: 1px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: #2a6df4; color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; box-shadow: 0 0 0 2px #fff; }
