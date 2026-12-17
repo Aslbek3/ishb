@@ -23,6 +23,8 @@ export const ErrorCode = {
   HTTP_401: 'HTTP_401',
   HTTP_403: 'HTTP_403',
   HTTP_404: 'HTTP_404',
+  /** Sayt juda ko'p so'rovdan keyin vaqtincha to'xtatdi (429) */
+  HTTP_429: 'HTTP_429',
   HTTP_5XX: 'HTTP_5XX'
 } as const
 

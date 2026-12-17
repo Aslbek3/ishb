@@ -24,7 +24,21 @@ const PATHS = {
   film: 'M4 4h16v16H4zM8 4v16M16 4v16M4 8h4M4 12h4M4 16h4M16 8h4M16 12h4M16 16h4',
   alert: 'M12 3l9.5 17h-19zM12 10v4.5M12 17.5v.5',
   check: 'M5 12.5l4.5 4.5L19 7.5',
-  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3'
+  trash: 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3',
+  search: 'M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15zM16 16l5 5',
+  incognito: 'M3 11h18M5.5 11l1.6-5.2a1.5 1.5 0 0 1 1.9-1l3 1 3-1a1.5 1.5 0 0 1 1.9 1L18.5 11M7 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM17 18.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5zM9.5 16h5',
+  volume: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11',
+  volumeOff: 'M4 9.5v5h3.5L12 18.5v-13L7.5 9.5zM16 9.5l5 5M21 9.5l-5 5',
+  skipPrev: 'M6 5v14M18 5.5v13L9 12z',
+  skipNext: 'M18 5v14M6 5.5v13L15 12z',
+  fullscreen: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  fullscreenExit: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  pip: 'M3 5h18v14H3zM12 12h7v5h-7z',
+  camera: 'M4 8a2 2 0 0 1 2-2h2l1.5-2h5L16 6h2a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM12 17a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+  captions: 'M3 6h18v12H3zM7 11.5h3M7 14.5h6M14 11.5h3M16 14.5h1',
+  list: 'M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01',
+  repeat: 'M17 3l3 3-3 3M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3M20 13v2a3 3 0 0 1-3 3H4',
+  speed: 'M12 20a8 8 0 1 1 8-8M12 12l4-4M8 4.5'
 } as const
 
 export type IconName = keyof typeof PATHS

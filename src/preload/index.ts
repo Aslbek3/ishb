@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { OqimApi, ShellState } from '../shared/types'
 
 function subscribe<T>(channel: string, cb: (v: T) => void): () => void {
@@ -8,6 +8,32 @@ function subscribe<T>(channel: string, cb: (v: T) => void): () => void {
 }
 
 const api: OqimApi = {
+  player: {
+    playlist: () => ipcRenderer.invoke('player:playlist'),
+    info: (key) => ipcRenderer.invoke('player:info', key),
+    pick: () => ipcRenderer.invoke('player:pick'),
+    grant: (path) => ipcRenderer.invoke('player:grant', path),
+    pathFor: (file) => {
+      try {
+        return webUtils.getPathForFile(file as File)
+      } catch {
+        return ''
+      }
+    },
+    subsAuto: (key) => ipcRenderer.invoke('player:subs-auto', key),
+    subsPick: () => ipcRenderer.invoke('player:subs-pick'),
+    prepare: (key, mode) => ipcRenderer.invoke('player:prepare', key, mode),
+    cancelPrepare: () => ipcRenderer.send('player:cancel'),
+    saveFrame: (dataUrl, baseName, ask) => ipcRenderer.invoke('player:save-frame', dataUrl, baseName, ask),
+    prefsGet: () => ipcRenderer.invoke('player:prefs-get'),
+    prefsSet: (patch) => ipcRenderer.send('player:prefs-set', patch),
+    posSet: (key, t, d) => ipcRenderer.send('player:pos-set', key, t, d),
+    setFullscreen: (on) => ipcRenderer.send('player:fullscreen', on),
+    external: (key) => ipcRenderer.invoke('player:external', key),
+    folder: (key) => ipcRenderer.invoke('player:folder', key),
+    onPrep: (cb) => subscribe('player:prep', cb),
+    onFullscreenExit: (cb) => subscribe('player:fs-exit', () => cb())
+  },
   getState: () => ipcRenderer.invoke('shell:state'),
   onState: (cb) => {
     const h = (_e: unknown, s: ShellState): void => cb(s)
@@ -65,6 +91,15 @@ const api: OqimApi = {
   downloadClear: () => ipcRenderer.invoke('download:clear'),
   onDownloadsCleared: (cb) => subscribe('download:cleared', () => cb()),
   popupMenu: (kind, x, y) => ipcRenderer.send('ui:menu', kind, x, y),
+  suggestQuery: (text) => ipcRenderer.invoke('suggest:query', text),
+  suggestShow: (s) => ipcRenderer.send('suggest:show', s),
+  suggestHide: () => ipcRenderer.send('suggest:hide'),
+  onSuggestData: (cb) => subscribe('suggest:data', cb),
+  suggestPick: (url) => ipcRenderer.send('suggest:pick', url),
+  onSuggestPicked: (cb) => subscribe('suggest:picked', () => cb()),
+  moveTab: (id, toIndex) => ipcRenderer.send('tab:move', id, toIndex),
+  tabMenu: (id) => ipcRenderer.send('tab:menu', id),
+  newPrivateTab: () => ipcRenderer.send('tab:new-private'),
   onDownloadProgress: (cb) => subscribe('download:progress', cb),
   onBinaries: (cb) => subscribe('download:binaries', cb)
 }

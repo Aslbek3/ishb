@@ -1,6 +1,6 @@
 import type { CaptureEntry, QualityAudio, QualityEntry, QualityOffer, QualityOption, QualityStart } from '../../shared/capture'
 import { parseExpiry } from './grouping'
-import type { DownloadAddRequest } from '../../shared/download'
+import type { DownloadAddRequest, DownloadTask } from '../../shared/download'
 
 function host(url: string): string {
   try {
@@ -20,21 +20,26 @@ function estimate(entry: CaptureEntry, bandwidth: number | null): number | null 
 const videos = (e: CaptureEntry): CaptureEntry['variants'] => e.variants.filter((v) => v.kind === 'video')
 const audios = (e: CaptureEntry): CaptureEntry['variants'] => e.variants.filter((v) => v.kind === 'audio')
 
-export function toQualityEntry(e: CaptureEntry): QualityEntry {
-  const options: QualityOption[] = videos(e).map((v, idx) => ({
-    idx,
-    height: v.height,
-    codecs: v.codecs,
-    bandwidth: v.bandwidth,
-    estBytes: estimate(e, v.bandwidth)
-  }))
+/** Variant uchun shu so'rov bilan bir xil yuklash bormi (sifat oynasida "yuklab olingan" belgisi). */
+export type DuplicateLookup = (req: DownloadAddRequest) => DownloadTask | undefined
+
+export function toQualityEntry(e: CaptureEntry, lookup?: DuplicateLookup, title = '', pageUrl = ''): QualityEntry {
+  const options: QualityOption[] = videos(e).map((v, idx) => {
+    let existing: QualityOption['existing'] = null
+    if (lookup) {
+      const req = buildRequest(e, { tabId: e.tabId, entryId: e.id, optionIdx: idx, audioIdx: null, force: false }, title, pageUrl)
+      const dup = req ? lookup(req) : undefined
+      if (dup) existing = { taskId: dup.id, status: dup.status === 'done' ? 'done' : 'live' }
+    }
+    return { idx, height: v.height, codecs: v.codecs, bandwidth: v.bandwidth, estBytes: estimate(e, v.bandwidth), existing }
+  })
   const auds: QualityAudio[] = audios(e).map((v, idx) => ({ idx, lang: v.lang ?? null, codecs: v.codecs }))
   return { id: e.id, kind: e.kind, host: host(e.url), drm: e.drm, contentLength: e.contentLength, expiresAt: e.kind === 'hls' ? (parseExpiry(e.url)?.expiresAtMs ?? null) : null, options, audios: auds }
 }
 
 /** Renderer'ga beriladigan taklif (sarlavhalar/cookie'siz). */
-export function buildOffer(tabId: number, title: string, pageUrl: string, entries: CaptureEntry[]): QualityOffer {
-  return { tabId, title, pageUrl, entries: entries.map(toQualityEntry) }
+export function buildOffer(tabId: number, title: string, pageUrl: string, entries: CaptureEntry[], lookup?: DuplicateLookup): QualityOffer {
+  return { tabId, title, pageUrl, entries: entries.map((e) => toQualityEntry(e, lookup, title, pageUrl)) }
 }
 
 /**

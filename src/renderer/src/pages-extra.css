@@ -57,3 +57,4 @@
 .empty-ico { width: 68px; height: 68px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #eef3ff; color: #2a6df4; margin-bottom: 8px; }
 .empty-title { margin: 0; font-size: 17px; font-weight: 600; color: #1f2328; }
 .empty-text { margin: 0; max-width: 460px; font-size: 14px; color: #6b7280; line-height: 1.5; }
+.badge.ok { background: #dff3e4; color: #1e6b32; }

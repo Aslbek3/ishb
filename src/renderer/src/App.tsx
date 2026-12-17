@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, type I18nKey, type Lang } from '@shared/i18n'
-import type { ShellState, TabInfo } from '@shared/types'
+import type { ShellState, SuggestItem, TabInfo } from '@shared/types'
 import type { DownloadProgressEvent, DownloadTask } from '@shared/download'
 import { isLive } from './lib'
 import { Icon, internalIcon } from './icons'
@@ -22,6 +22,49 @@ export default function App(): React.JSX.Element {
   const [focused, setFocused] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const [tasks, setTasks] = useState<DownloadTask[]>([])
+  const omniRef = useRef<HTMLDivElement>(null)
+  const [dragId, setDragId] = useState<number | null>(null)
+  const [overId, setOverId] = useState<number | null>(null)
+  // Tavsiyalar: items faqat `itemsFor` matniga tegishli (eskirgan natija Enter'da ishlatilmaydi)
+  const sug = useRef<{ items: SuggestItem[]; sel: number; itemsFor: string; seq: number; blurTimer: number | null }>({
+    items: [],
+    sel: 0,
+    itemsFor: '',
+    seq: 0,
+    blurTimer: null
+  })
+
+  const showSuggest = (): void => {
+    const r = omniRef.current?.getBoundingClientRect()
+    if (!r || sug.current.items.length === 0) return window.oqim.suggestHide()
+    window.oqim.suggestShow({ items: sug.current.items, selected: sug.current.sel, x: Math.round(r.left), y: Math.round(r.bottom), width: Math.round(r.width) })
+  }
+  const closeSuggest = (): void => {
+    sug.current.seq++
+    sug.current.items = []
+    sug.current.itemsFor = ''
+    window.oqim.suggestHide()
+  }
+  const querySuggest = (value: string): void => {
+    const seq = ++sug.current.seq
+    if (!value.trim()) return closeSuggest()
+    void window.oqim.suggestQuery(value).then((items) => {
+      if (seq !== sug.current.seq) return
+      sug.current.items = items
+      sug.current.itemsFor = value
+      sug.current.sel = 0
+      showSuggest()
+    })
+  }
+  const go = (value: string): void => {
+    const s = sug.current
+    const item = s.itemsFor === value ? s.items[s.sel] : undefined
+    closeSuggest()
+    window.oqim.navigate(item ? item.url : value)
+    inputRef.current?.blur()
+  }
+
+  useEffect(() => window.oqim.onSuggestPicked(() => inputRef.current?.blur()), [])
 
   useEffect(() => {
     let alive = true
@@ -88,20 +131,64 @@ export default function App(): React.JSX.Element {
 
   return (
     <div className="chrome">
-      <div className="tabs">
-        {state.tabs.map((tab) => (
+      <div
+        className="tabs"
+        onContextMenu={(e) => {
+          e.preventDefault()
+          window.oqim.tabMenu(null)
+        }}
+      >
+        {state.tabs.map((tab, index) => (
           <div
             key={tab.id}
-            className={'tab' + (tab.id === state.activeId ? ' active' : '')}
-            title={tab.title || tr('tab.untitled')}
+            className={
+              'tab' +
+              (tab.id === state.activeId ? ' active' : '') +
+              (tab.incognito ? ' private' : '') +
+              (dragId === tab.id ? ' dragging' : '') +
+              (overId === tab.id && dragId !== tab.id ? ' drag-over' : '')
+            }
+            title={[tab.incognito ? tr('tab.private') : '', tab.title || tr('tab.untitled'), tab.url].filter(Boolean).join('\n')}
+            draggable
+            onDragStart={(e) => {
+              setDragId(tab.id)
+              e.dataTransfer.effectAllowed = 'move'
+              e.dataTransfer.setData('text/plain', String(tab.id))
+            }}
+            onDragOver={(e) => {
+              if (dragId == null) return
+              e.preventDefault()
+              if (overId !== tab.id) setOverId(tab.id)
+            }}
+            onDrop={(e) => {
+              e.preventDefault()
+              if (dragId != null && dragId !== tab.id) window.oqim.moveTab(dragId, index)
+              setDragId(null)
+              setOverId(null)
+            }}
+            onDragEnd={() => {
+              setDragId(null)
+              setOverId(null)
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+              window.oqim.tabMenu(tab.id)
+            }}
             onMouseDown={(e) => {
               if (e.button === 1) {
                 e.preventDefault()
                 window.oqim.closeTab(tab.id)
-              } else window.oqim.switchTab(tab.id)
+              } else if (e.button === 0) window.oqim.switchTab(tab.id)
             }}
           >
-            {tab.loading ? <span className="spinner" role="status" aria-label={tr('tab.loading')} /> : <TabIcon tab={tab} />}
+            {tab.loading ? (
+              <span className="spinner" role="status" aria-label={tr('tab.loading')} />
+            ) : tab.incognito ? (
+              <Icon name="incognito" size={16} className="tab-icon private-ico" />
+            ) : (
+              <TabIcon tab={tab} />
+            )}
             <span className="tab-title">{tab.title || tr('tab.untitled')}</span>
             <button
               className="tab-close"
@@ -116,6 +203,9 @@ export default function App(): React.JSX.Element {
         ))}
         <button className="new-tab" aria-label={tr('tab.new')} title={tr('tab.new')} onClick={() => window.oqim.newTab()}>
           <Icon name="plus" size={18} />
+        </button>
+        <button className="new-private" aria-label={tr('tabmenu.newPrivate')} title={tr('tabmenu.newPrivate')} onClick={() => window.oqim.newPrivateTab()}>
+          <Icon name="incognito" size={18} />
         </button>
       </div>
 
@@ -138,7 +228,7 @@ export default function App(): React.JSX.Element {
         <button className="icon-btn" data-testid="nav-home" aria-label={tr('nav.home')} title={tr('nav.home')} onClick={() => window.oqim.goHome()}>
           <Icon name="home" />
         </button>
-        <div className={'omnibox' + (focused ? ' focus' : '')}>
+        <div ref={omniRef} className={'omnibox' + (focused ? ' focus' : '') + (active?.incognito ? ' private' : '')}>
           <span className={'omni-ico' + (secure ? ' secure' : '')}>
             <Icon name={isInternal ? 'film' : 'globe'} size={16} />
           </span>
@@ -149,19 +239,35 @@ export default function App(): React.JSX.Element {
             placeholder={tr('nav.addressPlaceholder')}
             aria-label={tr('nav.addressPlaceholder')}
             spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
+            onChange={(e) => {
+              setText(e.target.value)
+              querySuggest(e.target.value)
+            }}
             onFocus={(e) => {
+              if (sug.current.blurTimer != null) window.clearTimeout(sug.current.blurTimer)
               setFocused(true)
               e.target.select()
             }}
-            onBlur={() => setFocused(false)}
+            onBlur={() => {
+              setFocused(false)
+              // ro'yxatdagi bosish (mousedown) blur'dan keyin ham ishlashi uchun biroz kechikish
+              sug.current.blurTimer = window.setTimeout(closeSuggest, 160)
+            }}
             onKeyDown={(e) => {
+              const s = sug.current
               if (e.key === 'Enter') {
-                window.oqim.navigate(text)
-                inputRef.current?.blur()
+                go(text)
+              } else if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && s.items.length > 0) {
+                e.preventDefault()
+                const n = s.items.length
+                s.sel = (s.sel + (e.key === 'ArrowDown' ? 1 : n - 1)) % n
+                showSuggest()
               } else if (e.key === 'Escape') {
-                setText(activeUrl)
-                inputRef.current?.blur()
+                if (s.items.length > 0) closeSuggest()
+                else {
+                  setText(activeUrl)
+                  inputRef.current?.blur()
+                }
               }
             }}
           />

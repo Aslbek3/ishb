@@ -53,6 +53,8 @@ export interface QualityOption {
   bandwidth: number | null
   /** Taxminiy hajm (bayt): fayl uchun Content-Length, oqim uchun bandwidth × davomiylik */
   estBytes: number | null
+  /** Shu sifatdagi video allaqachon yuklangan yoki yuklanmoqda (takror yuklashni oldini olish) */
+  existing?: { taskId: string; status: 'done' | 'live' } | null
 }
 export interface QualityAudio {
   idx: number
@@ -85,6 +87,8 @@ export interface QualityStart {
   audioIdx: number | null
   /** DRM bo'lsa ham urinib ko'rish (DRM aylanib o'tilmaydi — yuklash DRM_PROTECTED bilan tugashi mumkin) */
   force: boolean
+  /** Bir xil video allaqachon bo'lsa ham qayta yuklash (foydalanuvchi "Baribir yuklash" bosdi) */
+  allowDuplicate?: boolean
 }
 
 /** Renderer -> main: havolani yangilash (playlistni qayta yuklab, taklifni qayta qurish). */

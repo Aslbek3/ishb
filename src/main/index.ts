@@ -5,7 +5,7 @@ import { buildChromeUserAgent } from './ua'
 
 // Ichki pleyer uchun maxsus sxema (faqat tarixdagi fayllar; Range/oqim qo'llab-quvvatlanadi)
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'oqim-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true } }
+  { scheme: 'oqim-media', privileges: { standard: true, secure: true, stream: true, supportFetchAPI: true, corsEnabled: true } }
 ])
 
 app.setName('Oqim')

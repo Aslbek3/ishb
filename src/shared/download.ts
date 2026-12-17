@@ -50,6 +50,8 @@ export interface DownloadTask extends Required<Omit<DownloadAddRequest, 'pageUrl
   logFile?: string
   /** Ogohlantirishlar (REMUX_JS_FALLBACK, UNSUPPORTED_CODEC) — xato emas */
   warnings: ErrorCode[]
+  /** Sayt cheklov qo'ygani uchun kutish tugaydigan vaqt (ms, epoch); yo'q/null — kutilmayapti */
+  waitUntil?: number | null
   createdAt: number
   updatedAt: number
 }
@@ -64,6 +66,7 @@ export interface DownloadProgressEvent {
   errorCode: ErrorCode | null
   outputPath: string
   warnings: ErrorCode[]
+  waitUntil?: number | null
 }
 
 export interface BinaryProgressEvent {
@@ -75,6 +78,10 @@ export interface BinaryProgressEvent {
 
 export const DOWNLOAD_MAX_ACTIVE = 3
 export const DOWNLOAD_CONNECTIONS = 16
+/** Bir saytdan (hostname) bir vaqtda faol vazifalar soni */
+export const DOWNLOAD_MAX_PER_HOST = 2
+/** Saytdan 429 kelgach, shu host uchun yangi vazifalar boshlanmaydigan vaqt (ms) */
+export const HOST_COOLDOWN_MS = 60_000
 
 /** blocked — OS siyosati (Application Control) bloklagan; corrupted — fayl bor, lekin buzilgan; missing — fayl yo'q */
 export type EngineState = 'ok' | 'blocked' | 'missing' | 'corrupted'

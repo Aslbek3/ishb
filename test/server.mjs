@@ -83,6 +83,35 @@ function patternMedia(req, res) {
   pump();
 }
 
+/**
+ * /throttle/data.bin?key=K&fail=N&status=429&retry=1&size=B — K kaliti bo'yicha dastlabki N ta (bytes=0-0 dan boshqa)
+ * so'rovga `status` + `Retry-After: retry`, keyin oddiy pattern ma'lumot. Parallel ulanishlar hisoblanadi.
+ */
+export const throttleStats = new Map();
+function throttleMedia(req, res) {
+  const u = new URL(req.url, 'http://x');
+  const key = u.searchParams.get('key') || 'default';
+  const fail = Number(u.searchParams.get('fail')) || 0;
+  const status = Number(u.searchParams.get('status')) || 429;
+  const retry = u.searchParams.get('retry');
+  let st = throttleStats.get(key);
+  if (!st) throttleStats.set(key, (st = { seen: 0, rejected: 0, active: 0, peak: 0, peakAfterReject: 0, events: [] }));
+  const isProbe = (req.headers.range || '').trim() === 'bytes=0-0';
+  if (!isProbe && st.seen++ < fail) {
+    st.rejected++;
+    st.events.push({ t: Date.now(), kind: 'reject' });
+    res.writeHead(status, { ...(retry ? { 'Retry-After': retry } : {}), 'Content-Length': 0 });
+    return res.end();
+  }
+  if (!isProbe) {
+    st.active++;
+    st.peak = Math.max(st.peak, st.active);
+    if (st.rejected >= fail) st.peakAfterReject = Math.max(st.peakAfterReject, st.active);
+    res.on('close', () => { st.active--; });
+  }
+  return patternMedia(req, res);
+}
+
 /** Tayyor buferni Range qo'llab-quvvatlagan holda beradi. */
 function bufMedia(req, res, type, buf) {
   const size = buf.length;
@@ -268,6 +297,7 @@ function mainHandler(req, res) {
   }
 
   if (p === '/pattern/data.bin') return patternMedia(req, res);
+  if (p === '/throttle/data.bin') return throttleMedia(req, res);
   if (p === '/pattern-secure/data.bin') return hasCookie(req) ? patternMedia(req, res) : forbidden(res, 'cookie required');
 
   if (p === '/secure/video.mp4') {

@@ -7,6 +7,7 @@ import SettingsPage from './pages/SettingsPage'
 import PlayerPage from './pages/PlayerPage'
 import ModalPage from './pages/ModalPage'
 import IndicatorPage from './pages/IndicatorPage'
+import SuggestPage from './pages/SuggestPage'
 import './styles.css'
 import './pages-extra.css'
 
@@ -19,7 +20,8 @@ const PAGES: Record<string, () => React.JSX.Element> = {
   settings: SettingsPage,
   player: PlayerPage,
   modal: ModalPage,
-  indicator: IndicatorPage
+  indicator: IndicatorPage,
+  suggest: SuggestPage
 }
 const Page = PAGES[page] ?? App
 

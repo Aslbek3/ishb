@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { DownloadTask } from '@shared/download'
 import type { I18nKey, Lang } from '@shared/i18n'
 import { EngineBanner, fileName, fmtBytes, fmtEta, fmtSpeed, isFinished, siteOf, useDownloads, useTr } from '../lib'
@@ -6,6 +6,14 @@ import { Icon, type IconName } from '../icons'
 
 function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) => string }): React.JSX.Element {
   const [copied, setCopied] = useState(false)
+  const [now, setNow] = useState(() => Date.now())
+  const waitSec = d.status === 'active' && d.waitUntil ? Math.max(0, Math.ceil((d.waitUntil - now) / 1000)) : 0
+  useEffect(() => {
+    if (!d.waitUntil || d.status !== 'active') return
+    setNow(Date.now())
+    const t = setInterval(() => setNow(Date.now()), 500)
+    return () => clearInterval(t)
+  }, [d.waitUntil, d.status])
   const running = d.status === 'active'
   const errText = d.status === 'failed' && d.errorCode ? tr(('error.' + d.errorCode) as I18nKey) : ''
   const copyError = (): void => {
@@ -71,6 +79,7 @@ function Row({ d, lang, tr }: { d: DownloadTask; lang: Lang; tr: (k: I18nKey) =>
               {fmtBytes(lang, d.bytesDone)} / {d.totalBytes ? fmtBytes(lang, d.totalBytes) : tr('download.unknownSize')}
               {running && d.speed > 0 ? ` · ${fmtSpeed(lang, d.speed)}` : ''}
               {eta ? ` · ${eta} ${tr('download.left')}` : ''}
+              {waitSec > 0 ? ` · ${tr('download.throttled').replace('{n}', String(waitSec))}` : ''}
             </>
           )}
         </div>

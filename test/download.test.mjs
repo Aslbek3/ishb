@@ -118,7 +118,8 @@ test('3. bekor qilish .part va holat faylini o‘chiradi', async () => {
 })
 
 test('4. bir vaqtda 3 tadan ko‘p faol bo‘lmaydi, qolgani navbatda', async () => {
-  const { q } = makeQueue()
+  // bir host uchun chegara (standart 2) bu yerda o‘chirilgan: global chegara tekshiriladi
+  const { q } = makeQueue({ maxPerHost: 99 })
   const ids = Array.from({ length: 5 }, () => q.add(req('/pattern/data.bin?delay=15&size=1500000')).id)
   let max = 0, sawQueued = false
   await until(() => {

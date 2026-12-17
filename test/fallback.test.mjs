@@ -14,7 +14,7 @@ maybeRepeat(fileURLToPath(import.meta.url))
 
 const root = resolve(fileURLToPath(import.meta.url), '../..')
 let M = ''
-const YTDLP = process.env.OQIM_TEST_YTDLP || 'C:/Users/aslbe/AppData/Local/Temp/claude/s/369845221717/scratchpad/bin-dl/yt-dlp.exe'
+const YTDLP = process.env.OQIM_TEST_YTDLP || join(root, '.test-bin', 'yt-dlp.exe')
 const haveYtdlp = existsSync(YTDLP)
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 

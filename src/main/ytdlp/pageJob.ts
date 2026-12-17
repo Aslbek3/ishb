@@ -260,6 +260,8 @@ export interface PageJobOptions extends PageEnv {
   outBase: string
   signal: AbortSignal
   onProgress: (p: ProgressInfo) => void
+  /** Tezlik chegarasi (KB/s) → `--limit-rate`; null — cheklovsiz */
+  limitRateKBps?: number | null
   cleanupOnAbort?: boolean | (() => boolean)
 }
 
@@ -307,6 +309,7 @@ export async function runPageJob(o: PageJobOptions): Promise<PageJobResult> {
       '--newline',
       '-N',
       '4',
+      ...(o.limitRateKBps ? ['--limit-rate', `${Math.round(o.limitRateKBps)}K`] : []),
       '-f',
       o.selector,
       ...(o.canMerge ? ['--merge-output-format', 'mp4', ...(o.ffmpegDir ? ['--ffmpeg-location', o.ffmpegDir] : [])] : []),

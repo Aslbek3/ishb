@@ -21,13 +21,15 @@
 - Sozlamalar/tarix: `%APPDATA%\oqim` (settings.json, history, `browse-history.json`, `engine.json`). yt-dlp/ffmpeg/ffprobe shu yerga yuklanadi, o'rnatuvchiga qo'shilmaydi.
 - Standart yuklash papkasi: `Videos\Oqim` (ishga tushganda yaratiladi; Sozlamalarda o'zgartiriladi).
 - O'rnatish: `%LOCALAPPDATA%\Programs\Oqim` (admin kerak emas), Ish stoli va Start menyusida yorliq.
-- Muhit o'zgaruvchilari: `OQIM_TEST=1` (testlarda birinchi ochilish oynasi o'chadi, yangi tab `about:blank`), `OQIM_BIN_DIR` (binarlar papkasi), `OQIM_SIMULATE_BLOCKED=1` (eski, probe'ni bloklangan deb hisoblaydi), `OQIM_TEST_BINDIR`/`OQIM_TEST_YTDLP` (CI/test binarlari).
+- Muhit o'zgaruvchilari: `OQIM_TEST=1` (testlarda birinchi ochilish oynasi o'chadi, yangi tab `about:blank`), `OQIM_BIN_DIR` (binarlar papkasi), `OQIM_SIMULATE_BLOCKED=1` (eski, probe'ni bloklangan deb hisoblaydi), `OQIM_TEST_BINDIR`/`OQIM_TEST_YTDLP` (CI/test binarlari; berilmasa repodagi `.test-bin/`, yo'q bo'lsa testlar SKIP).
 
 ## Dvigatel
 - `engineMode`: `auto` | `js` (ffmpeg'siz) | `ffmpeg`. Auto da ishga tushganda probe: ffmpeg/ffprobe ishlamasa zaxira rejim (yt-dlp native + mux.js), banner chiqadi.
 - Zaxira rejimda H.264+AAC mp4 bo'ladi, HEVC `.ts` qoladi. Oddiy webm hamma rejimda `.webm` bo'lib saqlanadi.
 - **Windows Application Control** ffmpeg/ffprobe (ba'zan o'rnatuvchi)ni vaqti-vaqti bilan bloklaydi. Siyosat aylanib o'tilmaydi.
 - DRM aylanib o'tilmaydi (`DRM_PROTECTED`).
+- Saytlar 429/403 bersa yuklash o'zi sekinlashadi (ulanishlar kamayadi); Sozlamalarda ixtiyoriy tezlik cheklovi bor (standart o'chiq).
+- Bir xil video qayta yuklanmaydi: sifat oynasi "Yuklab olingan" deydi va pleyerda ochadi.
 
 ## Reliz va push tartibi
 1. Loyihani `ishb` klonga `robocopy /MIR` bilan sinxronla (`node_modules out dist release .git .test-build .test-build-ytdlp .run .artifacts .vscode` va `*.exe *.log *.tsbuildinfo` chiqarib). PowerShell'dan yurgiz: Git Bash `/MIR` ni yo'lga aylantiradi.

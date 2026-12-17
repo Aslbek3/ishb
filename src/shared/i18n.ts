@@ -1,4 +1,5 @@
-export type Lang = 'uz' | 'ru'
+/** Faqat o'zbekcha interfeys (sahifa tarjimasi alohida: TranslateLang). */
+export type Lang = 'uz'
 
 const uz = {
   'app.name': 'Oqim',
@@ -195,6 +196,12 @@ const uz = {
   'error.HTTP_401': 'Sayt kirishni talab qildi (401). Saytga kirganingizni tekshiring.',
   'error.HTTP_403': 'Sayt so\'rovni rad etdi. Cookie qabul qilinganini va saytga kirganingizni tekshiring.',
   'error.HTTP_404': 'Fayl saytda topilmadi (404). Sahifani yangilab qayta urinib ko‘ring.',
+  'error.HTTP_429': 'Sayt juda ko‘p so‘rovdan keyin vaqtincha to‘xtatdi (429). Birozdan so‘ng qayta urinib ko‘ring.',
+  'download.throttled': 'kutilmoqda (sayt cheklov qo‘ydi, {n} s)',
+  'settings.speed.title': 'Yuklash tezligi',
+  'settings.speed.toggle': 'Tezlikni cheklash',
+  'settings.speed.unit': 'MB/s',
+  'settings.speed.hint': 'Cheklov shart emas. Lekin ba’zi saytlar ko‘p ulanishdan vaqtincha to‘xtatadi (429) — Oqim bunda ulanishlarni o‘zi kamaytiradi. Cheklov oddiy fayl va yt-dlp yuklashlariga ta’sir qiladi; ffmpeg orqali HLS/DASH yuklashda ishlamaydi.',
   'error.HTTP_5XX': 'Sayt serveri xato qaytardi (5xx). Birozdan so‘ng qayta urinib ko‘ring.',
   'download.copyError': 'Nusxalash',
   'download.copied': 'Nusxalandi',
@@ -217,20 +224,96 @@ const uz = {
   'unit.min': 'daq',
   'unit.hour': 'soat',
   'toolbar.grab': 'Sayt orqali',
+  'settings.startup': 'Ishga tushganda',
+  'settings.restoreSession': 'Oldingi ochiq tablarni tiklash',
+  'settings.restoreSessionHint': 'Ilovani yopib qayta ochganingizda oxirgi sessiyadagi (maxfiy bo‘lmagan) tablar qaytadi.',
+  'quality.have': 'Yuklab olingan',
+  'quality.haveLive': 'Yuklanmoqda',
+  'quality.haveText': 'Bu video allaqachon yuklab olingan. Qayta yuklash shart emas.',
+  'quality.haveLiveText': 'Bu video hozir yuklanmoqda.',
+  'quality.watch': 'Ko‘rish',
+  'quality.toDownloads': 'Yuklashlarda ko‘rish',
+  'quality.again': 'Baribir yuklash',
   'toolbar.translate': 'Tarjima',
   'toolbar.bookmarks': 'Xatcho‘plar',
-  'bookmark.emptyHint': 'Xatcho‘plar yo‘q. Sahifani saqlash uchun manzil satridagi yulduzchani bosing.'
+  'bookmark.emptyHint': 'Xatcho‘plar yo‘q. Sahifani saqlash uchun manzil satridagi yulduzchani bosing.',
+  // brauzer: tavsiyalar, kontekst menyu, tab menyusi, maxfiy tab
+  'suggest.search': 'Google’da qidirish:',
+  'suggest.bookmark': 'Xatcho‘p',
+  'ctx.openLinkNewTab': 'Havolani yangi tabda ochish',
+  'ctx.copyLink': 'Havola manzilini nusxalash',
+  'ctx.copyImage': 'Rasmni nusxalash',
+  'ctx.copyImageUrl': 'Rasm manzilini nusxalash',
+  'ctx.copy': 'Nusxalash',
+  'ctx.cut': 'Qirqish',
+  'ctx.paste': 'Qo‘yish',
+  'ctx.searchSelection': 'Google’da qidirish:',
+  'ctx.back': 'Orqaga',
+  'ctx.forward': 'Oldinga',
+  'ctx.reload': 'Yangilash',
+  'ctx.translate': 'Sahifani o‘zbekchaga tarjima qilish',
+  'ctx.downloadVideo': 'Videoni yuklash',
+  'ctx.downloadViaSite': 'Sayt orqali yuklash',
+  'tabmenu.reload': 'Qayta yuklash',
+  'tabmenu.duplicate': 'Nusxa olish',
+  'tabmenu.closeOthers': 'Boshqa tablarni yopish',
+  'tabmenu.close': 'Tabni yopish',
+  'tabmenu.reopen': 'Yopilgan tabni qayta ochish',
+  'tabmenu.newTab': 'Yangi tab',
+  'tabmenu.newPrivate': 'Yangi maxfiy tab',
+  'tab.private': 'Maxfiy tab',
+  'tab.privateHint': 'Maxfiy tab: tarix va xatcho‘pga yozilmaydi, cookie yopilganda o‘chadi. Videoni ushlash bu tabda o‘chirilgan, “Sayt orqali” ishlaydi.',
+  'player.open': 'Fayl ochish…',
+  'player.dropHint': 'Video faylni shu yerga sudrab tashlang yoki “Fayl ochish…” tugmasini bosing',
+  'player.dropHere': 'Faylni qo‘yib yuboring',
+  'player.empty': 'Pleyer bo‘sh',
+  'player.loading': 'Yuklanmoqda…',
+  'player.preparing': 'Tayyorlanmoqda…',
+  'player.preparingHint': 'Video brauzer formatiga o‘tkazilmoqda (vaqtinchalik nusxa). Tab yopilsa bekor qilinadi.',
+  'player.cancel': 'Bekor qilish',
+  'player.play': 'Ijro (Probel)',
+  'player.pause': 'Pauza (Probel)',
+  'player.prev': 'Oldingi (P)',
+  'player.next': 'Keyingi (N)',
+  'player.mute': 'Ovozni o‘chirish (M)',
+  'player.unmute': 'Ovozni yoqish (M)',
+  'player.volume': 'Ovoz balandligi',
+  'player.speed': 'Tezlik',
+  'player.fullscreen': 'To‘liq ekran (F)',
+  'player.exitFullscreen': 'To‘liq ekrandan chiqish (F)',
+  'player.pip': 'Kichik oyna',
+  'player.frame': 'Kadrni PNG qilib saqlash (Shift — joyni tanlash)',
+  'player.frameSaved': 'Kadr saqlandi',
+  'player.frameFail': 'Kadrni saqlab bo‘lmadi',
+  'player.captions': 'Subtitr (C)',
+  'player.captionsPick': 'Subtitr faylini tanlash (.srt, .vtt, .ass)',
+  'player.captionsNone': 'Subtitr topilmadi. Fayl tanlash uchun yonidagi tugmani bosing.',
+  'player.captionsFail': 'Subtitr faylini o‘qib bo‘lmadi',
+  'player.playlist': 'Tugaganlar',
+  'player.playlistEmpty': 'Tugagan video yo‘q',
+  'player.playlistToggle': 'Ro‘yxatni ko‘rsatish/yashirish',
+  'player.autoNext': 'Tugagach keyingisini ochish',
+  'player.autoNextOn': 'Avto-keyingi: yoqilgan',
+  'player.autoNextOff': 'Avto-keyingi: o‘chiq',
+  'player.resumed': 'Davom ettirildi',
+  'player.notFoundHint': 'Fayl o‘chirilgan yoki ko‘chirilgan bo‘lishi mumkin.',
+  'player.openedLocal': 'Lokal fayl',
+  'player.err.aborted': 'Ijro to‘xtatildi.',
+  'player.err.network': 'Faylni o‘qishda xato (disk yoki tarmoq).',
+  'player.err.decode': 'Video buzilgan yoki kodek qo‘llab-quvvatlanmaydi.',
+  'player.err.unsupported': 'Bu format yoki kodek ichki pleyerda ochilmaydi.',
+  'player.err.generic': 'Videoni ijro etib bo‘lmadi.',
+  'player.err.prepare': 'Videoni brauzer formatiga o‘tkazib bo‘lmadi. Tashqi pleyerda oching.',
+  'player.err.noEncoder': 'ffmpeg’da H.264 kodlovchi yo‘q. Tashqi pleyerda oching.',
+  'player.err.badFile': 'Bu fayl video emas yoki ruxsat berilmadi.'
 } as const
 
 export type I18nKey = keyof typeof uz
 
 type Dict = Record<I18nKey, string>
 
-// Ruscha tarjimalar keyinroq to'ldiriladi; bo'sh qiymat uz'ga qaytadi.
-const ru: Dict = Object.fromEntries(Object.keys(uz).map((k) => [k, ''])) as Dict
-
-export const dictionaries: Record<Lang, Dict> = { uz, ru }
+export const dictionaries: Record<Lang, Dict> = { uz }
 
 export function t(lang: Lang, key: I18nKey): string {
-  return dictionaries[lang][key] || dictionaries.uz[key]
+  return dictionaries[lang][key] ?? dictionaries.uz[key]
 }

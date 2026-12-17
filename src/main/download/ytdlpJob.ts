@@ -19,6 +19,8 @@ export interface YtdlpNativeOptions {
   outBase: string
   signal: AbortSignal
   onProgress: (p: ProgressInfo) => void
+  /** Tezlik chegarasi (KB/s) → `--limit-rate`; null — cheklovsiz */
+  limitRateKBps?: number | null
   /** Cookie fayli uchun vaqtinchalik papka (default os.tmpdir()). */
   tmpDir?: string
   /**
@@ -70,6 +72,7 @@ function mapFailure(text: string): OqimError {
   if (/No space left|ENOSPC|not enough space/i.test(text)) return new OqimError(ErrorCode.DISK_FULL, t)
   if (/DRM[ -]protected|\bDRM\b/i.test(text)) return new OqimError(ErrorCode.DRM_PROTECTED, t)
   if (/HTTP Error 40[13]\b|\b40[13]\b.*(Forbidden|Unauthorized)/i.test(text)) return new OqimError(ErrorCode.TOKEN_EXPIRED, t)
+  if (/HTTP Error 429\b|Too Many Requests/i.test(text)) return new OqimError(ErrorCode.HTTP_429, t)
   if (/Unsupported URL/i.test(text)) return new OqimError(ErrorCode.SITE_UNSUPPORTED, t)
   if (
     /Unable to download|getaddrinfo|Name or service not known|Failed to resolve|timed out|Network is unreachable|WinError 100(51|60|61)|Temporary failure in name resolution|Connection (refused|reset)/i.test(
@@ -152,6 +155,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
   const args = [
     '--hls-prefer-native',
     '-N', '4',
+    ...(opts.limitRateKBps ? ['--limit-rate', `${Math.round(opts.limitRateKBps)}K`] : []),
     // --no-part YO'Q: yt-dlp standart `.part` bilan yozadi; to'xtatilsa saqlanadi va `-c` bilan davom etadi
     ...(startBytes > 0 ? ['-c'] : []),
     '--no-playlist',
