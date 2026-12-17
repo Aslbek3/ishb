@@ -17,6 +17,8 @@ export const ErrorCode = {
   LOGIN_REQUIRED: 'LOGIN_REQUIRED',
   /** yt-dlp boshqa sabab bilan yiqildi (oxirgi qatorlar tafsilotda) */
   YTDLP_FAIL: 'YTDLP_FAIL',
+  /** Yuklash vositasi (yt-dlp/ffmpeg) o'rnatilmadi, ishga tushmadi yoki bloklangan */
+  TOOL_FAIL: 'TOOL_FAIL',
   /** Sayt HTTP 401/403/404/5xx qaytardi (muddat tugashi emas) */
   HTTP_401: 'HTTP_401',
   HTTP_403: 'HTTP_403',

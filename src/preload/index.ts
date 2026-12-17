@@ -62,6 +62,9 @@ const api: OqimApi = {
   downloadPause: (id) => ipcRenderer.invoke('download:pause', id),
   downloadResume: (id) => ipcRenderer.invoke('download:resume', id),
   downloadCancel: (id) => ipcRenderer.invoke('download:cancel', id),
+  downloadClear: () => ipcRenderer.invoke('download:clear'),
+  onDownloadsCleared: (cb) => subscribe('download:cleared', () => cb()),
+  popupMenu: (kind, x, y) => ipcRenderer.send('ui:menu', kind, x, y),
   onDownloadProgress: (cb) => subscribe('download:progress', cb),
   onBinaries: (cb) => subscribe('download:binaries', cb)
 }

@@ -61,7 +61,7 @@ const uz = {
   'engine.rechecking': 'Tekshirilmoqda…',
   'settings.adblock': 'Reklama va trekerlarni bloklash',
   'settings.adblockHint': 'Sayt reklamalari, pop-up va kuzatuvchi skriptlar bloklanadi. Sahifa buzilsa, o‘chirib qo‘ying.',
-  'engine.mode': 'ffmpeg rejimi',
+  'engine.mode': 'Video birlashtirish (ffmpeg)',
   'engine.mode.auto': 'Avto',
   'engine.mode.js': 'Zaxira (ffmpeg‘siz)',
   'engine.mode.ffmpeg': 'Faqat ffmpeg',
@@ -150,7 +150,7 @@ const uz = {
   'settings.templateHint': '{sayt} {sarlavha} {sana} — kamida bittasi kerak',
   'settings.save': 'Saqlash',
   'settings.saved': 'Saqlandi',
-  'settings.bins': 'Binarlar',
+  'settings.bins': 'Yuklash vositalari',
   'settings.ytdlp': 'yt-dlp versiyasi',
   'settings.ffmpeg': 'ffmpeg',
   'settings.ffprobe': 'ffprobe',
@@ -204,7 +204,22 @@ const uz = {
   'quality.expired': 'Havola muddati tugagan',
   'quality.refresh': 'Yangilash',
   'quality.refreshing': 'Yangilanmoqda…',
-  'quality.refreshFail': 'Yangilab bo‘lmadi'
+  'quality.refreshFail': 'Yangilab bo‘lmadi',
+  'error.TOOL_FAIL': 'Yuklash vositasi (yt-dlp/ffmpeg) ishga tushmadi. Internetni tekshiring yoki Sozlamalarda “Qayta tekshirish”ni bosing.',
+  'downloads.failed': 'Yuklanmaganlar',
+  'downloads.clear': 'Ro‘yxatni tozalash',
+  'downloads.clearHint': 'Tugagan va xato bergan yuklashlar ro‘yxatdan olinadi. Fayllar o‘chirilmaydi.',
+  'downloads.emptyHint': 'Video bor sahifani oching va video ustidagi “Yuklash” tugmasini bosing. Tugma chiqmasa, yuqoridagi “Sayt orqali” tugmasidan foydalaning.',
+  'downloads.openDir': 'Yuklash papkasi',
+  'download.retry': 'Qayta urinish',
+  'download.left': 'qoldi',
+  'unit.sec': 's',
+  'unit.min': 'daq',
+  'unit.hour': 'soat',
+  'toolbar.grab': 'Sayt orqali',
+  'toolbar.translate': 'Tarjima',
+  'toolbar.bookmarks': 'Xatcho‘plar',
+  'bookmark.emptyHint': 'Xatcho‘plar yo‘q. Sahifani saqlash uchun manzil satridagi yulduzchani bosing.'
 } as const
 
 export type I18nKey = keyof typeof uz

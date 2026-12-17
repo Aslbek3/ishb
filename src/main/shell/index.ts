@@ -1,4 +1,4 @@
-import { app, BaseWindow, WebContentsView, dialog, ipcMain, net, protocol, session, shell, webContents, type WebContents } from 'electron'
+import { app, BaseWindow, Menu, WebContentsView, dialog, ipcMain, net, protocol, session, shell, webContents, type WebContents } from 'electron'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, statSync } from 'node:fs'
 import { pathToFileURL } from 'node:url'
@@ -21,6 +21,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { is } from '@electron-toolkit/utils'
 import { JsonStore } from '../store'
+import { t, type I18nKey } from '../../shared/i18n'
 import { TabManager } from './tabs'
 import { BrowseHistory } from './browseHistory'
 import { HOME_URL } from './urls'
@@ -254,6 +255,19 @@ export function createShell(): BaseWindow {
   ipcMain.handle('browse:clear', () => browse.clear())
   ipcMain.on('tab:translate', (_e, lang: TranslateLang) => {
     if (['uz', 'ru', 'en', 'orig'].includes(lang)) void tabs.translateActive(lang)
+  })
+  // Toolbar tugmalari ostidagi tizim menyusi (chrome ko'rinishi past, HTML ro'yxat sig'maydi)
+  ipcMain.on('ui:menu', (e, kind: unknown, x: unknown, y: unknown) => {
+    if (e.sender.id !== chrome.webContents.id || kind !== 'translate') return
+    const lang = settings.get().lang
+    const disabled = !tabs.active || tabs.activeInternal
+    const item = (l: TranslateLang): Electron.MenuItemConstructorOptions => ({
+      label: t(lang, `nav.translate.${l}` as I18nKey),
+      enabled: !disabled,
+      click: () => void tabs.translateActive(l)
+    })
+    const menu = Menu.buildFromTemplate([item('uz'), item('ru'), item('en'), { type: 'separator' }, item('orig')])
+    menu.popup({ window: win, x: Math.round(Number(x) || 0), y: Math.round(Number(y) || 0) })
   })
   ipcMain.on('bookmark:toggle', () => {
     const tab = tabs.active

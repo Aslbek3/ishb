@@ -196,7 +196,7 @@ function Ytdlp({ state, lang }: { state: YtdlpModalState; lang: Lang }): React.J
         <div className="dl-banner warn" data-testid="ytdlp-error">
           {tr(('error.' + state.code) as I18nKey)}
         </div>
-        {state.code === 'YTDLP_FAIL' && state.detail && <pre className="dlg-err">{state.detail}</pre>}
+        {(state.code === 'YTDLP_FAIL' || state.code === 'TOOL_FAIL') && state.detail && <pre className="dlg-err">{state.detail}</pre>}
         <div className="dlg-actions">
           <button className="dl-btn" onClick={() => window.oqim.modalClose()}>
             {tr('ytdlp.close')}

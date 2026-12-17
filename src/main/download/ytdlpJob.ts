@@ -77,7 +77,7 @@ function mapFailure(text: string): OqimError {
     )
   )
     return new OqimError(ErrorCode.NO_INTERNET, t)
-  return new OqimError(ErrorCode.SITE_UNSUPPORTED, t || 'yt-dlp failed')
+  return new OqimError(ErrorCode.YTDLP_FAIL, t || 'yt-dlp failed')
 }
 
 async function findOutputs(outBase: string): Promise<string[]> {
@@ -205,7 +205,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
       try {
         child = spawn(bins.ytdlp, args, { windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
       } catch (e) {
-        return reject(new OqimError(ErrorCode.SITE_UNSUPPORTED, `yt-dlp blocked: ${spawnFailMessage(e as Error)}`))
+        return reject(new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp blocked: ${spawnFailMessage(e as Error)}`))
       }
       const { stdout, stderr } = child
       const meter = new SpeedMeter()
@@ -266,7 +266,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
       })
       stderr?.setEncoding('utf8').on('data', (c: string) => (err = tail(err + c, 4000)))
       child.on('error', (e) => {
-        settle(new OqimError(ErrorCode.SITE_UNSUPPORTED, `yt-dlp blocked: ${spawnFailMessage(e)}`))
+        settle(new OqimError(ErrorCode.TOOL_FAIL, `yt-dlp blocked: ${spawnFailMessage(e)}`))
       })
       child.on('close', (code) => {
         if (signal.aborted) return settle(abortError())
@@ -284,7 +284,7 @@ export async function runYtdlpNative(opts: YtdlpNativeOptions): Promise<YtdlpNat
   }
 
   const files = (await findOutputs(outBase)).filter((f) => !isTemp(f))
-  if (!files.length) throw new OqimError(ErrorCode.SITE_UNSUPPORTED, 'yt-dlp produced no output file')
+  if (!files.length) throw new OqimError(ErrorCode.YTDLP_FAIL, 'yt-dlp produced no output file')
   let best = files[0]
   let bestSize = -1
   for (const f of files) {

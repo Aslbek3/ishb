@@ -92,6 +92,8 @@ export interface BinInfo {
   engine: EngineInfo | null
 }
 
+export type PopupMenuKind = 'translate'
+
 export interface OqimApi {
   getState(): Promise<ShellState>
   onState(cb: (s: ShellState) => void): () => void
@@ -147,6 +149,11 @@ export interface OqimApi {
   downloadPause(id: string): Promise<void>
   downloadResume(id: string): Promise<void>
   downloadCancel(id: string): Promise<void>
+  /** Tugagan/xato vazifalarni ro'yxatdan olib tashlaydi; olib tashlanganlar soni */
+  downloadClear(): Promise<number>
+  onDownloadsCleared(cb: () => void): () => void
+  /** Toolbar tugmasi ostida tizim menyusi (x, y — chrome oynasidagi koordinata) */
+  popupMenu(kind: PopupMenuKind, x: number, y: number): void
   onDownloadProgress(cb: (e: DownloadProgressEvent) => void): () => void
   onBinaries(cb: (e: BinaryProgressEvent) => void): () => void
 }

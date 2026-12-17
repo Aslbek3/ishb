@@ -1,10 +1,19 @@
 import { useEffect, useRef, useState } from 'react'
 import { t, type I18nKey, type Lang } from '@shared/i18n'
-import type { ShellState, TranslateLang } from '@shared/types'
+import type { ShellState, TabInfo } from '@shared/types'
 import type { DownloadProgressEvent, DownloadTask } from '@shared/download'
 import { isLive } from './lib'
+import { Icon, internalIcon } from './icons'
 
-const TR_LANGS: TranslateLang[] = ['uz', 'ru', 'en']
+/** Tab ikonkasi: sayt belgisi, ichki sahifa ikonkasi yoki (yuklanmasa) globus. */
+function TabIcon({ tab }: { tab: TabInfo }): React.JSX.Element {
+  const [broken, setBroken] = useState<string | null>(null)
+  const internal = internalIcon(tab.url)
+  if (internal) return <Icon name={internal} size={16} className="tab-icon internal" />
+  if (tab.favicon && broken !== tab.favicon)
+    return <img className="tab-icon" src={tab.favicon} alt="" draggable={false} onError={() => setBroken(tab.favicon)} />
+  return <Icon name="globe" size={16} className="tab-icon fallback" />
+}
 
 export default function App(): React.JSX.Element {
   const [state, setState] = useState<ShellState | null>(null)
@@ -59,7 +68,17 @@ export default function App(): React.JSX.Element {
   const tr = (key: I18nKey): string => t(lang, key)
   const starred = activeUrl !== '' && state.bookmarks.some((b) => b.url === activeUrl)
 
-  const activeCount = tasks.filter((x) => isLive(x.status)).length
+  const liveTasks = tasks.filter((x) => isLive(x.status))
+  const activeCount = liveTasks.length
+  const known = liveTasks.filter((x) => x.progress !== null)
+  const overall = known.length ? known.reduce((a, x) => a + (x.progress ?? 0), 0) / known.length : null
+  const isInternal = activeUrl.startsWith('oqim://')
+  const secure = activeUrl.startsWith('https://')
+
+  const popup = (kind: 'translate', e: React.MouseEvent<HTMLButtonElement>): void => {
+    const r = e.currentTarget.getBoundingClientRect()
+    window.oqim.popupMenu(kind, r.left, r.bottom + 2)
+  }
 
   const toggleBar = (): void => {
     const next = !barOpen
@@ -75,15 +94,15 @@ export default function App(): React.JSX.Element {
             key={tab.id}
             className={'tab' + (tab.id === state.activeId ? ' active' : '')}
             title={tab.title || tr('tab.untitled')}
-            onMouseDown={() => window.oqim.switchTab(tab.id)}
+            onMouseDown={(e) => {
+              if (e.button === 1) {
+                e.preventDefault()
+                window.oqim.closeTab(tab.id)
+              } else window.oqim.switchTab(tab.id)
+            }}
           >
-            {tab.favicon ? (
-              <img className="tab-icon" src={tab.favicon} alt="" draggable={false} />
-            ) : (
-              <span className="tab-icon placeholder" />
-            )}
+            {tab.loading ? <span className="spinner" role="status" aria-label={tr('tab.loading')} /> : <TabIcon tab={tab} />}
             <span className="tab-title">{tab.title || tr('tab.untitled')}</span>
-            {tab.loading && <span className="spinner" role="status" aria-label={tr('tab.loading')} />}
             <button
               className="tab-close"
               aria-label={tr('tab.close')}
@@ -91,29 +110,18 @@ export default function App(): React.JSX.Element {
               onMouseDown={(e) => e.stopPropagation()}
               onClick={() => window.oqim.closeTab(tab.id)}
             >
-              ×
+              <Icon name="close" size={14} />
             </button>
           </div>
         ))}
-        <button
-          className="new-tab"
-          aria-label={tr('tab.new')}
-          title={tr('tab.new')}
-          onClick={() => window.oqim.newTab()}
-        >
-          +
+        <button className="new-tab" aria-label={tr('tab.new')} title={tr('tab.new')} onClick={() => window.oqim.newTab()}>
+          <Icon name="plus" size={18} />
         </button>
       </div>
 
       <div className="toolbar">
-        <button
-          className="icon-btn"
-          disabled={!state.canGoBack}
-          aria-label={tr('nav.back')}
-          title={tr('nav.back')}
-          onClick={() => window.oqim.back()}
-        >
-          ←
+        <button className="icon-btn" disabled={!state.canGoBack} aria-label={tr('nav.back')} title={tr('nav.back')} onClick={() => window.oqim.back()}>
+          <Icon name="back" />
         </button>
         <button
           className="icon-btn"
@@ -122,114 +130,88 @@ export default function App(): React.JSX.Element {
           title={tr('nav.forward')}
           onClick={() => window.oqim.forward()}
         >
-          →
+          <Icon name="forward" />
         </button>
-        <button
-          className="icon-btn"
-          aria-label={tr('nav.reload')}
-          title={tr('nav.reload')}
-          onClick={() => window.oqim.reload()}
-        >
-          ⟳
+        <button className="icon-btn" aria-label={tr('nav.reload')} title={tr('nav.reload')} onClick={() => window.oqim.reload()}>
+          <Icon name="reload" />
         </button>
-        <button
-          className="icon-btn"
-          data-testid="nav-home"
-          aria-label={tr('nav.home')}
-          title={tr('nav.home')}
-          onClick={() => window.oqim.goHome()}
-        >
-          ⌂
+        <button className="icon-btn" data-testid="nav-home" aria-label={tr('nav.home')} title={tr('nav.home')} onClick={() => window.oqim.goHome()}>
+          <Icon name="home" />
         </button>
-        <input
-          ref={inputRef}
-          className="address"
-          value={text}
-          placeholder={tr('nav.addressPlaceholder')}
-          aria-label={tr('nav.addressPlaceholder')}
-          spellCheck={false}
-          onChange={(e) => setText(e.target.value)}
-          onFocus={(e) => {
-            setFocused(true)
-            e.target.select()
-          }}
-          onBlur={() => setFocused(false)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter') {
-              window.oqim.navigate(text)
-              inputRef.current?.blur()
-            } else if (e.key === 'Escape') {
-              setText(activeUrl)
-              inputRef.current?.blur()
-            }
-          }}
-        />
-        <button
-          className={'icon-btn' + (starred ? ' on' : '')}
-          aria-label={starred ? tr('bookmark.remove') : tr('bookmark.add')}
-          title={starred ? tr('bookmark.remove') : tr('bookmark.add')}
-          onClick={() => window.oqim.toggleBookmark()}
-        >
-          {starred ? '★' : '☆'}
-        </button>
-        <div className="tr-group" role="group" aria-label={tr('nav.translate')}>
-          {TR_LANGS.map((l) => (
+        <div className={'omnibox' + (focused ? ' focus' : '')}>
+          <span className={'omni-ico' + (secure ? ' secure' : '')}>
+            <Icon name={isInternal ? 'film' : 'globe'} size={16} />
+          </span>
+          <input
+            ref={inputRef}
+            className="address"
+            value={text}
+            placeholder={tr('nav.addressPlaceholder')}
+            aria-label={tr('nav.addressPlaceholder')}
+            spellCheck={false}
+            onChange={(e) => setText(e.target.value)}
+            onFocus={(e) => {
+              setFocused(true)
+              e.target.select()
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                window.oqim.navigate(text)
+                inputRef.current?.blur()
+              } else if (e.key === 'Escape') {
+                setText(activeUrl)
+                inputRef.current?.blur()
+              }
+            }}
+          />
+          {!isInternal && activeUrl !== '' && (
             <button
-              key={l}
-              className="tr-btn"
-              aria-label={tr(`nav.translate.${l}` as I18nKey)}
-              title={`${tr('nav.translate')}: ${tr(`translate.${l}` as I18nKey)}`}
-              onClick={() => window.oqim.translate(l)}
+              className={'star-btn' + (starred ? ' on' : '')}
+              aria-label={starred ? tr('bookmark.remove') : tr('bookmark.add')}
+              title={starred ? tr('bookmark.remove') : tr('bookmark.add')}
+              onClick={() => window.oqim.toggleBookmark()}
             >
-              {tr(`translate.${l}` as I18nKey)}
+              <Icon name="star" size={17} fill={starred} />
             </button>
-          ))}
-          <button
-            className="tr-btn"
-            data-testid="translate-orig"
-            aria-label={tr('nav.translate.orig')}
-            title={tr('nav.translate.orig')}
-            onClick={() => window.oqim.translate('orig')}
-          >
-            {tr('translate.orig')}
-          </button>
+          )}
         </div>
         <button
-          className="icon-btn"
+          className="grab-btn"
           data-testid="ytdlp-btn"
           aria-label={tr('toolbar.ytdlp')}
           title={tr('toolbar.ytdlp')}
+          disabled={isInternal}
           onClick={() => window.oqim.ytdlpOpen()}
         >
-          ⤓
+          <Icon name="grab" size={18} />
+          <span>{tr('toolbar.grab')}</span>
         </button>
         <button
-          className="icon-btn"
+          className={'icon-btn' + (activeCount > 0 ? ' busy' : '')}
           data-testid="open-downloads"
           aria-label={tr('downloads.title')}
           title={tr('downloads.title')}
           onClick={() => window.oqim.openInternal('downloads')}
         >
-          ⇩
+          <Icon name="download" />
           {activeCount > 0 && <span className="badge-count">{activeCount}</span>}
+          {activeCount > 0 && (
+            <span className={'mini-bar' + (overall === null ? ' indeterminate' : '')}>
+              <span style={overall === null ? undefined : { width: `${Math.round(overall * 100)}%` }} />
+            </span>
+          )}
         </button>
+        <span className="tb-sep" />
         <button
           className="icon-btn"
-          data-testid="open-history"
-          aria-label={tr('toolbar.history')}
-          title={tr('toolbar.history')}
-          onClick={() => window.oqim.openInternal('history')}
+          data-testid="translate-menu"
+          aria-label={tr('nav.translate')}
+          title={tr('nav.translate')}
+          disabled={isInternal || activeUrl === ''}
+          onClick={(e) => popup('translate', e)}
         >
-          🕘
-        </button>
-        <button
-          className="icon-btn"
-          data-testid="open-settings"
-          aria-label={tr('toolbar.settings')}
-          title={tr('toolbar.settings')}
-          onClick={() => window.oqim.openInternal('settings')}
-        >
-          ⚙
+          <Icon name="translate" />
         </button>
         <button
           className={'icon-btn' + (barOpen ? ' toggled' : '')}
@@ -238,34 +220,47 @@ export default function App(): React.JSX.Element {
           aria-pressed={barOpen}
           onClick={toggleBar}
         >
-          ☰
+          <Icon name="bookmarks" />
+        </button>
+        <button
+          className="icon-btn"
+          data-testid="open-history"
+          aria-label={tr('toolbar.history')}
+          title={tr('toolbar.history')}
+          onClick={() => window.oqim.openInternal('history')}
+        >
+          <Icon name="history" />
+        </button>
+        <button
+          className="icon-btn"
+          data-testid="open-settings"
+          aria-label={tr('toolbar.settings')}
+          title={tr('toolbar.settings')}
+          onClick={() => window.oqim.openInternal('settings')}
+        >
+          <Icon name="settings" />
         </button>
       </div>
 
       {barOpen && (
         <div className="bookmarks">
           {state.bookmarks.length === 0 ? (
-            <span className="empty">{tr('bookmark.empty')}</span>
+            <span className="empty">{tr('bookmark.emptyHint')}</span>
           ) : (
             state.bookmarks.map((b) => (
               <div key={b.id} className="chip">
+                <Icon name="globe" size={14} className="chip-ico" />
                 <button className="chip-title" title={b.url} onClick={() => window.oqim.openBookmark(b.url)}>
                   {b.title || b.url}
                 </button>
-                <button
-                  className="chip-x"
-                  aria-label={tr('bookmark.remove')}
-                  title={tr('bookmark.remove')}
-                  onClick={() => window.oqim.removeBookmark(b.id)}
-                >
-                  ×
+                <button className="chip-x" aria-label={tr('bookmark.remove')} title={tr('bookmark.remove')} onClick={() => window.oqim.removeBookmark(b.id)}>
+                  <Icon name="close" size={12} />
                 </button>
               </div>
             ))
           )}
         </div>
       )}
-
     </div>
   )
 }

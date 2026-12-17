@@ -321,7 +321,7 @@ ytTest('ytdlp native: abort kills process tree, throws AbortError, removes parti
   }
 })
 
-test('ytdlp native: blocked/missing binary -> SITE_UNSUPPORTED "yt-dlp blocked"', async () => {
+test('ytdlp native: blocked/missing binary -> TOOL_FAIL "yt-dlp blocked"', async () => {
   const bad = join(work, 'bad-ytdlp.exe')
   writeFileSync(bad, 'not an exe')
   await assert.rejects(
@@ -329,7 +329,7 @@ test('ytdlp native: blocked/missing binary -> SITE_UNSUPPORTED "yt-dlp blocked"'
       task: mkTask({ headers: {} }), bins: { ytdlp: bad, ffmpeg: 'x', ffprobe: 'x' },
       outBase: join(work, 'zz'), signal: new AbortController().signal, tmpDir: work, onProgress: () => {}
     }),
-    (e) => e.code === ErrorCode.SITE_UNSUPPORTED && /yt-dlp blocked/.test(e.message)
+    (e) => e.code === ErrorCode.TOOL_FAIL && /yt-dlp blocked/.test(e.message)
   )
 })
 
