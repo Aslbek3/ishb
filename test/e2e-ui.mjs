@@ -217,7 +217,7 @@ try {
     const st = (expr) => at(isPage('settings'), expr)
     const s = await waitFor(async () => { const x = await st(text); return /\d{4}\.\d+\.\d+/.test(x) && x }, 60000, 'yt-dlp versiyasi')
     const low = s.toLowerCase()
-    for (const k of ['Yuklash papkasi', 'Fayl nomi shabloni', 'ffmpeg rejimi', 'Qayta tekshirish', 'Eslatmani qayta ko‘rsatish']) assert.ok(low.includes(k.toLowerCase()), k + ' :: ' + s)
+    for (const k of ['Yuklash papkasi', 'Fayl nomi shabloni', 'Video birlashtirish (ffmpeg)', 'Qayta tekshirish', 'Eslatmani qayta ko‘rsatish']) assert.ok(low.includes(k.toLowerCase()), k + ' :: ' + s)
     assert.ok(s.includes('bloklangan'), 'ffmpeg holati: ' + s)
     assert.ok(s.includes('ffmpeg ishlamaydi, zaxira rejim. HEVC videolar mp4 bo‘lmaydi.'))
     const v = await chrome(`window.oqim.saveSettings({ fileTemplate: '{sayt} - {sarlavha}' })`)
