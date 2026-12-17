@@ -10,7 +10,8 @@ export default function PlayerPage(): React.JSX.Element {
   const id = new URLSearchParams(location.search).get('id') ?? ''
   const c = usePlayer(id, tr)
   const { phase, video } = c
-  const showVideo = phase === 'ready' || phase === 'loading' || phase === 'preparing'
+  // xato holatida ham element qoladi: xato oynasi uning ustida chiqadi (kodek xatosidan keyin ham metadata o'qilgan bo'ladi)
+  const showVideo = phase === 'ready' || phase === 'loading' || phase === 'preparing' || (phase === 'error' && !!c.src)
   const showList = c.listOpen && !c.fs
   const hideUi = c.idle && !video.paused && !c.menuOpen
 
